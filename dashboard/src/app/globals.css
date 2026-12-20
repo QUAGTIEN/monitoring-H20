@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --page: #f3f7fb;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #5b6470;
+  --line: #e1e7ee;
+  --axis: #c2c8d0;
+  --brand: #1b64be;
+  --brand-soft: #e8f1fd;
+  --ph: #257de0;
+  --temp: #f47230;
+  --flow: #00b894;
+  --good: #0aac23;
+  --good-soft: #e7f7ea;
+  --warning: #fbb315;
+  --warning-soft: #fff5dc;
+  --critical: #dc3c3d;
+  --critical-soft: #fdeaea;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-critical: var(--critical);
+  --color-critical-soft: var(--critical-soft);
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
