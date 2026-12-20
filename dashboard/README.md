@@ -10,6 +10,6 @@ Chạy thử:
 
 Cấu trúc cơ sở dữ liệu nằm trong `../supabase/migrations`.
 
-- Ngưỡng pH, lưu lượng, thời gian báo mất kết nối: `src/lib/config.ts`
+- Ngưỡng cảnh báo: bảng `station_settings` trên Supabase. Trang `/demo` dùng giá trị trong `src/lib/config.ts`
 - Màu sắc: `src/app/globals.css`
-- Bố cục trang: `src/components/Dashboard.tsx`
+- Trang Tổng quan: `src/components/Overview.tsx`

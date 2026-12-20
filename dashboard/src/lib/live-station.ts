@@ -1,13 +1,22 @@
 /** Nguồn dữ liệu thật: đọc từ Supabase và nhận cập nhật qua Realtime. */
 import { createClient, type RealtimeChannel, type SupabaseClient } from "@supabase/supabase-js";
-import { OFFLINE_AFTER_MS, RANGES } from "./config";
-import { EMPTY_STATE, type Control, type Reading, type SeriesPoint, type StationState } from "./types";
+import { EMPTY_STATE, OFFLINE_AFTER_MS, RANGES, badMetrics } from "./config";
+import type { AlertEvent, Control, MetricKey, Reading, Sample, StationSettings, StationState } from "./types";
 
-type ReadingRow = Omit<Reading, "t"> & { created_at: string };
-type SeriesRow = Omit<SeriesPoint, "t"> & { t: string };
+type Row<T> = Omit<T, "t"> & { created_at: string };
+type SeriesRow = Omit<Sample, "t"> & { t: string };
+type AlertRow = {
+  metric: MetricKey;
+  started_at: string;
+  ended_at: string | null;
+  min_value: number;
+  max_value: number;
+};
 
 const READING_COLUMNS =
-  "created_at,ph,temp_c,flow_lpm,total_l,ai_label,ai_confidence,pump_state,relay2_state";
+  "created_at,ph,turbidity_ntu,tds_ppm,temp_c,flow_lpm,distance_cm,total_l,ai_label,ai_confidence,pump_state,relay2_state";
+const SETTING_COLUMNS =
+  "ph_min,ph_max,turbidity_max,tds_max,flow_min,level_min_pct,distance_empty_cm,distance_full_cm";
 const REFRESH_MS = 60_000;
 
 let state: StationState = EMPTY_STATE;
@@ -26,11 +35,14 @@ function set(patch: Partial<StationState>) {
   listeners.forEach((l) => l());
 }
 
-const toReading = (row: ReadingRow): Reading => ({
+const toReading = (row: Row<Reading>): Reading => ({
   t: Date.parse(row.created_at),
   ph: row.ph,
+  turbidity_ntu: row.turbidity_ntu,
+  tds_ppm: row.tds_ppm,
   temp_c: row.temp_c,
   flow_lpm: row.flow_lpm,
+  distance_cm: row.distance_cm,
   total_l: row.total_l,
   ai_label: row.ai_label,
   ai_confidence: row.ai_confidence,
@@ -38,7 +50,15 @@ const toReading = (row: ReadingRow): Reading => ({
   relay2_state: row.relay2_state,
 });
 
-const toPoint = (row: SeriesRow): SeriesPoint => ({ ...row, t: Date.parse(row.t) });
+const toSample = (row: SeriesRow): Sample => ({ ...row, t: Date.parse(row.t) });
+
+const toAlert = (row: AlertRow): AlertEvent => ({
+  metric: row.metric,
+  start: Date.parse(row.started_at),
+  end: row.ended_at === null ? null : Date.parse(row.ended_at),
+  min: row.min_value,
+  max: row.max_value,
+});
 
 /** Gộp các bản ghi, bỏ trùng và bỏ phần cũ hơn 1 giờ. */
 function mergeRecent(...lists: Reading[][]): Reading[] {
@@ -47,15 +67,21 @@ function mergeRecent(...lists: Reading[][]): Reading[] {
   return [...byTime.values()].filter((r) => r.t > from).sort((a, b) => a.t - b.t);
 }
 
-function addReading(r: Reading) {
+const badKeys = (r: Reading | null) =>
+  r ? badMetrics(r, state.settings).map((m) => m.key).join() : "";
+
+function addReading(r: Reading, refresh: () => void) {
   clockOffset = r.t - Date.now();
+  // Có thông số vừa vượt hoặc vừa hết vượt ngưỡng thì cập nhật danh sách cảnh báo ngay.
+  const changed = badKeys(state.latest) !== badKeys(r);
   const recent = mergeRecent(state.recent, [r]);
   set({ status: "ready", latest: r, recent, series: { ...state.series, "1h": recent } });
+  if (changed) refresh();
 }
 
 async function load(db: SupabaseClient) {
   const from = new Date(Date.now() + clockOffset - RANGES["1h"].span).toISOString();
-  const [recentRes, lastRes, dayRes, weekRes, controlRes] = await Promise.all([
+  const [recentRes, lastRes, dayRes, weekRes, alertRes, controlRes, settingsRes] = await Promise.all([
     db
       .from("sensor_readings")
       .select(READING_COLUMNS)
@@ -65,18 +91,15 @@ async function load(db: SupabaseClient) {
     db.from("sensor_readings").select(READING_COLUMNS).order("created_at", { ascending: false }).limit(1),
     db.rpc("readings_series", { p_range: "24h" }),
     db.rpc("readings_series", { p_range: "7d" }),
+    db.rpc("alert_events"),
     db.from("device_control").select("mode,relay1_target,relay2_target").single(),
+    db.from("station_settings").select(SETTING_COLUMNS).single(),
   ]);
-  const error = recentRes.error ?? lastRes.error ?? dayRes.error ?? weekRes.error ?? controlRes.error;
-  if (error) {
-    console.error("Không tải được dữ liệu trạm:", error.message);
-    // Đang có số liệu thì giữ lại, lần làm mới sau sẽ thử tiếp.
-    if (state.status !== "ready") set({ status: "error" });
-    return;
-  }
+  const error = [recentRes, lastRes, dayRes, weekRes, alertRes, controlRes, settingsRes].find((r) => r.error)?.error;
+  if (error) throw new Error(error.message);
 
-  const recent = mergeRecent((recentRes.data as ReadingRow[]).map(toReading), state.recent);
-  const last = (lastRes.data as ReadingRow[]).map(toReading)[0] ?? null;
+  const recent = mergeRecent((recentRes.data as unknown as Row<Reading>[]).map(toReading), state.recent);
+  const last = (lastRes.data as unknown as Row<Reading>[]).map(toReading)[0] ?? null;
   // Trong lúc tải có thể đã có bản ghi mới hơn tới qua Realtime.
   const latest = state.latest && (!last || state.latest.t > last.t) ? state.latest : last;
   set({
@@ -85,10 +108,12 @@ async function load(db: SupabaseClient) {
     recent,
     series: {
       "1h": recent,
-      "24h": (dayRes.data as SeriesRow[]).map(toPoint),
-      "7d": (weekRes.data as SeriesRow[]).map(toPoint),
+      "24h": (dayRes.data as SeriesRow[]).map(toSample),
+      "7d": (weekRes.data as SeriesRow[]).map(toSample),
     },
+    alerts: (alertRes.data as AlertRow[]).map(toAlert),
     control: controlRes.data as Control,
+    settings: settingsRes.data as unknown as StationSettings,
   });
 }
 
@@ -101,17 +126,19 @@ function start() {
     return;
   }
   const db = (client ??= createClient(url, key, { auth: { persistSession: false } }));
-  const refresh = () =>
+  const refresh = () => {
     load(db).catch((e) => {
       console.error("Không tải được dữ liệu trạm:", e);
+      // Đang có số liệu thì giữ lại, lần làm mới sau sẽ thử tiếp.
       if (state.status !== "ready") set({ status: "error" });
     });
+  };
 
   refresh();
   channel = db
     .channel("station")
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "sensor_readings" }, (p) =>
-      addReading(toReading(p.new as ReadingRow)),
+      addReading(toReading(p.new as Row<Reading>), refresh),
     )
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "device_control" }, (p) => {
       const { mode, relay1_target, relay2_target } = p.new as Control;

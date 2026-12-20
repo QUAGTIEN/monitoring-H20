@@ -8,16 +8,21 @@ const timeSec = new Intl.DateTimeFormat("vi-VN", {
   second: "2-digit",
   hour12: false,
 });
-const day = new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit" });
 
 export const fmtTime = (t: number) => time.format(t);
 export const fmtTimeSec = (t: number) => timeSec.format(t);
-export const fmtDay = (t: number) => day.format(t);
 
-export function ago(ms: number) {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 2) return "vừa xong";
-  if (s < 60) return `${s} giây trước`;
-  if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
-  return `${Math.floor(s / 3600)} giờ trước`;
+export function fmtDay(t: number) {
+  const d = new Date(t);
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
+
+export function duration(ms: number) {
+  const s = Math.max(1, Math.round(ms / 1000));
+  if (s < 60) return `${s} giây`;
+  if (s < 3600) return `${Math.floor(s / 60)} phút`;
+  if (s < 86400) return `${Math.floor(s / 3600)} giờ ${Math.floor((s % 3600) / 60)} phút`;
+  return `${Math.floor(s / 86400)} ngày`;
+}
+
+export const ago = (ms: number) => (ms < 2000 ? "vừa xong" : `${duration(ms)} trước`);
