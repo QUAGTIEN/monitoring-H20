@@ -7,21 +7,23 @@
  *
  * SO DO CHAN (ESP32-S3 DevKitC-1 v1.4, theo tai lieu du an)
  *
- *   TDS, chan A          GPIO 1
- *   Do duc, chan OUT     GPIO 2
- *   pH, chan Po          GPIO 4
  *   DS18B20, DATA        GPIO 5
  *   Luu luong, day vang  GPIO 6
- *   LCD SDA              GPIO 8
- *   LCD SCL              GPIO 9
+ *   SDA (LCD + ADS1115)  GPIO 8
+ *   SCL (LCD + ADS1115)  GPIO 9
  *   HC-SR04 TRIG         GPIO 12
  *   HC-SR04 ECHO         GPIO 13
  *
+ * Mach GY-ADS1115 / ADS1015: VDD noi 3V3, ADDR noi GND (dia chi 0x48), ALRT de trong
+ *   A0  pH, chan Po
+ *   A1  TDS, chan A
+ *   A2  Do duc, chan OUT
+ *
  * HC-SR04 chua co trong tai lieu nen dung 12 va 13 (10 va 11 da danh cho relay).
  *
- * DIEN AP: chan ESP32 chi chiu 3.3V. Day ECHO, day vang cam bien luu luong va chan OUT
- * cam bien do duc co the ra toi 5V, phai qua cau phan ap 10k (noi tiep) + 20k (xuong GND).
- * TDS cap nguon 3V3, noi thang tin hieu.
+ * DIEN AP: chan ESP32 va chan A0-A3 cua ADS chi chiu 3.3V. ECHO, day vang cam bien luu luong,
+ * chan Po cua pH va chan OUT cua cam bien do duc co the ra toi 5V, phai qua cau phan ap
+ * 10k (noi tiep) + 20k (xuong GND). TDS cap nguon 3V3, noi thang tin hieu.
  * DS18B20 can dien tro 4.7k noi giua DATA va 3V3.
  */
 
@@ -45,9 +47,6 @@
 #if !CONFIG_IDF_TARGET_ESP32S3
 #error "Vao Tools > Board, chon ESP32S3 Dev Module"
 #endif
-constexpr uint8_t PIN_TDS = 1;
-constexpr uint8_t PIN_TURBIDITY = 2;
-constexpr uint8_t PIN_PH = 4;
 constexpr uint8_t PIN_DS18B20 = 5;
 constexpr uint8_t PIN_FLOW = 6;
 constexpr uint8_t PIN_SDA = 8;
@@ -55,9 +54,14 @@ constexpr uint8_t PIN_SCL = 9;
 constexpr uint8_t PIN_TRIG = 12;
 constexpr uint8_t PIN_ECHO = 13;
 
+constexpr uint8_t ADS_ADDRESS = 0x48;
+constexpr uint8_t ADS_PH = 0;
+constexpr uint8_t ADS_TDS = 1;
+constexpr uint8_t ADS_TURBIDITY = 2;
+
 // ===================== HIEU CHUAN =====================
-// Noi thang Po vao ESP32: 1.0. Qua cau phan ap 10k + 20k: 1.5
-constexpr float PH_DIVIDER = 1.0f;
+// Po qua cau phan ap 10k + 20k: 1.5. Noi thang: 1.0 (chi khi chac chan Po khong qua 3.3V)
+constexpr float PH_DIVIDER = 1.5f;
 // Dien ap doc duoc khi nhung vao tung goi chuan. Xem cot mV tren Serial Monitor roi sua lai.
 constexpr float PH_NEUTRAL_VALUE = 6.86f;
 constexpr float PH_NEUTRAL_MV = 2500.0f;
@@ -96,7 +100,7 @@ struct Reading {
   float totalL = 0;
 };
 
-// Dien ap cua 3 cam bien analog, da tinh nguoc qua cau phan ap
+// mV cua 3 cam bien analog, da tinh nguoc qua cau phan ap. NAN khi khong doc duoc ADS.
 struct Analog {
   float phMv;
   float tdsMv;
@@ -133,28 +137,59 @@ void sortArray(T (&a)[N]) {
   }
 }
 
+bool adsWrite(uint8_t reg, uint16_t value) {
+  Wire.beginTransmission(ADS_ADDRESS);
+  Wire.write(reg);
+  Wire.write(value >> 8);
+  Wire.write(value & 0xFF);
+  return Wire.endTransmission() == 0;
+}
+
+bool adsRead(uint8_t reg, uint16_t& value) {
+  Wire.beginTransmission(ADS_ADDRESS);
+  Wire.write(reg);
+  if (Wire.endTransmission() != 0 || Wire.requestFrom(ADS_ADDRESS, (uint8_t)2) != 2) return false;
+  value = Wire.read() << 8;
+  value |= Wire.read();
+  return true;
+}
+
+// Do mot lan o thang +-4,096V. ADS1015 can ket qua ve ben trai nen dung chung cong thuc voi ADS1115.
+float adsMilliVolts(uint8_t channel) {
+  // Bat dau do | chan so voi GND | +-4,096V | do mot lan | toc do cao nhat | tat bo so sanh
+  const uint16_t config = 0x8000 | (0x4 + channel) << 12 | 0x0200 | 0x0100 | 0x00E0 | 0x0003;
+  if (!adsWrite(1, config)) return NAN;
+  uint16_t value = 0;
+  for (int tries = 0; tries < 10; tries++) {
+    delay(1);
+    if (!adsRead(1, value)) return NAN;
+    if (value & 0x8000) return adsRead(0, value) ? (int16_t)value * 0.125f : NAN;
+  }
+  return NAN;
+}
+
 // Bo cac mau lech, trung binh 9 mau o giua
-float middleAverage(uint32_t (&samples)[21]) {
+float middleAverage(float (&samples)[21]) {
   sortArray(samples);
-  uint32_t sum = 0;
+  float sum = 0;
   for (int i = 6; i < 15; i++) sum += samples[i];
-  return sum / 9.0f;
+  return sum / 9;
 }
 
 // Lay 21 mau xen ke cho ca 3 cam bien analog. Mat khoang 0,2 giay.
 Analog readAnalog() {
-  uint32_t ph[21], tds[21], turbidity[21];
+  float ph[21], tds[21], turbidity[21];
   for (int i = 0; i < 21; i++) {
-    ph[i] = analogReadMilliVolts(PIN_PH);
-    tds[i] = analogReadMilliVolts(PIN_TDS);
-    turbidity[i] = analogReadMilliVolts(PIN_TURBIDITY);
-    delay(10);
+    ph[i] = adsMilliVolts(ADS_PH);
+    tds[i] = adsMilliVolts(ADS_TDS);
+    turbidity[i] = adsMilliVolts(ADS_TURBIDITY);
+    if (isnan(ph[i]) || isnan(tds[i]) || isnan(turbidity[i])) return {NAN, NAN, NAN};
   }
   return {middleAverage(ph) * PH_DIVIDER, middleAverage(tds), middleAverage(turbidity) * TURBIDITY_DIVIDER};
 }
 
 float phFromMilliVolts(float mv) {
-  if (mv < 100) return NAN;  // gan 0V: dut day hoac module mat nguon
+  if (isnan(mv) || mv < 100) return NAN;  // gan 0V: dut day hoac module mat nguon
   const float slope = (PH_ACID_VALUE - PH_NEUTRAL_VALUE) / (PH_ACID_MV - PH_NEUTRAL_MV);
   const float ph = PH_NEUTRAL_VALUE + slope * (mv - PH_NEUTRAL_MV);
   return ph >= 0 && ph <= 14 ? ph : NAN;
@@ -170,7 +205,7 @@ float tdsFromMilliVolts(float mv, float tempC) {
 // Duong cong cua SEN0189: nuoc trong khoang 4,2V, cang duc dien ap cang thap.
 // Do phan giai thap: lech 10 mV da la vai chuc NTU, chi nen xem la uoc luong.
 float turbidityFromMilliVolts(float mv) {
-  if (mv < 100) return NAN;  // gan 0V: dut day hoac mat nguon
+  if (isnan(mv) || mv < 100) return NAN;  // gan 0V: dut day hoac mat nguon
   const float v = mv / TURBIDITY_CLEAR_MV * 4.2f;
   if (v >= 4.2f) return 0;
   if (v <= 2.5f) return 3000;
@@ -246,7 +281,9 @@ const char* valueText(char (&buf)[12], float v, int digits) {
 }
 
 const char* statusText(const Reading& r) {
-  if (isnan(r.tempC) || isnan(r.ph) || isnan(r.turbidityNtu) || isnan(r.distanceCm)) return "LOI CAM BIEN";
+  if (isnan(r.tempC) || isnan(r.ph) || isnan(r.tdsPpm) || isnan(r.turbidityNtu) || isnan(r.distanceCm)) {
+    return "LOI CAM BIEN";
+  }
   if (r.ph < PH_MIN) return "HOI AXIT";
   if (r.ph > PH_MAX) return "HOI KIEM";
   if (r.turbidityNtu > TURBIDITY_MAX) return "NUOC DUC";
@@ -350,8 +387,8 @@ void setup() {
   printLine(0, "TRAM QUAN TRAC NUOC");
   printLine(1, "Dang khoi dong...");
 
-  analogReadResolution(12);
-  for (uint8_t pin : {PIN_PH, PIN_TDS, PIN_TURBIDITY}) analogSetPinAttenuation(pin, ADC_11db);
+  Serial.println(i2cPresent(ADS_ADDRESS) ? "[ADS] Tim thay o dia chi 0x48"
+                                         : "[ADS] Khong tim thay, kiem tra VDD, SDA, SCL va ADDR noi GND");
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
   pinMode(PIN_FLOW, INPUT_PULLUP);
