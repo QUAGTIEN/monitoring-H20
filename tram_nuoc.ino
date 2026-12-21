@@ -1,12 +1,14 @@
 /*
  * TRAM QUAN TRAC NUOC
- * 4 cam bien: nhiet do (DS18B20), pH, khoang cach (HC-SR04), luu luong (YF-S401)
+ * 6 cam bien: nhiet do (DS18B20), pH, TDS, do duc, khoang cach (HC-SR04), luu luong (YF-S401)
  * Man hinh LCD 2004 I2C, gui so do len website moi 5 giay.
  *
  * Thu vien (Arduino Library Manager): OneWire, DallasTemperature, LiquidCrystal I2C
  *
  * SO DO CHAN (ESP32-S3 DevKitC-1 v1.4, theo tai lieu du an)
  *
+ *   TDS, chan A          GPIO 1
+ *   Do duc, chan OUT     GPIO 2
  *   pH, chan Po          GPIO 4
  *   DS18B20, DATA        GPIO 5
  *   Luu luong, day vang  GPIO 6
@@ -17,8 +19,9 @@
  *
  * HC-SR04 chua co trong tai lieu nen dung 12 va 13 (10 va 11 da danh cho relay).
  *
- * DIEN AP: chan ESP32 chi chiu 3.3V. Day ECHO va day vang cam bien luu luong co the ra 5V,
- * phai qua cau phan ap 10k (noi tiep) + 20k (xuong GND).
+ * DIEN AP: chan ESP32 chi chiu 3.3V. Day ECHO, day vang cam bien luu luong va chan OUT
+ * cam bien do duc co the ra toi 5V, phai qua cau phan ap 10k (noi tiep) + 20k (xuong GND).
+ * TDS cap nguon 3V3, noi thang tin hieu.
  * DS18B20 can dien tro 4.7k noi giua DATA va 3V3.
  */
 
@@ -42,6 +45,8 @@
 #if !CONFIG_IDF_TARGET_ESP32S3
 #error "Vao Tools > Board, chon ESP32S3 Dev Module"
 #endif
+constexpr uint8_t PIN_TDS = 1;
+constexpr uint8_t PIN_TURBIDITY = 2;
 constexpr uint8_t PIN_PH = 4;
 constexpr uint8_t PIN_DS18B20 = 5;
 constexpr uint8_t PIN_FLOW = 6;
@@ -59,12 +64,22 @@ constexpr float PH_NEUTRAL_MV = 2500.0f;
 constexpr float PH_ACID_VALUE = 4.01f;
 constexpr float PH_ACID_MV = 3015.0f;
 
+// Cam bien do duc (kieu SEN0189) luon noi qua cau phan ap 10k + 20k
+constexpr float TURBIDITY_DIVIDER = 1.5f;
+// So mV khi nhung vao nuoc trong. Xem cot "Duc" tren Serial Monitor roi sua lai.
+constexpr float TURBIDITY_CLEAR_MV = 4200.0f;
+
+// Chinh de TDS khop voi but do hoac dung dich chuan: so dung / so dang hien
+constexpr float TDS_FACTOR = 1.0f;
+
 // YF-S401: tan so (Hz) = 98 x luu luong (L/phut), tuc 5880 xung moi lit
 constexpr float FLOW_HZ_PER_LPM = 98.0f;
 
 // Nguong chi dung cho dong trang thai tren LCD. Website tu dung nguong cua no.
 constexpr float PH_MIN = 6.5f;
 constexpr float PH_MAX = 8.5f;
+constexpr float TURBIDITY_MAX = 2.0f;
+constexpr float TDS_MAX = 1000.0f;
 
 constexpr uint32_t MEASURE_MS = 1000;
 constexpr uint32_t SEND_MS = 5000;
@@ -74,9 +89,18 @@ constexpr uint32_t SEND_MS = 5000;
 struct Reading {
   float tempC = NAN;
   float ph = NAN;
+  float tdsPpm = NAN;
+  float turbidityNtu = NAN;
   float distanceCm = NAN;
   float flowLpm = 0;
   float totalL = 0;
+};
+
+// Dien ap cua 3 cam bien analog, da tinh nguoc qua cau phan ap
+struct Analog {
+  float phMv;
+  float tdsMv;
+  float turbidityMv;
 };
 
 enum class Link : uint8_t { NO_WIFI, WAITING, OK, FAILED };
@@ -109,17 +133,24 @@ void sortArray(T (&a)[N]) {
   }
 }
 
-// Lay 21 mau, bo cac mau lech, trung binh 9 mau o giua. Mat khoang 0,2 giay.
-float readPhMilliVolts() {
-  uint32_t samples[21];
-  for (uint32_t& s : samples) {
-    s = analogReadMilliVolts(PIN_PH);
-    delay(10);
-  }
+// Bo cac mau lech, trung binh 9 mau o giua
+float middleAverage(uint32_t (&samples)[21]) {
   sortArray(samples);
   uint32_t sum = 0;
   for (int i = 6; i < 15; i++) sum += samples[i];
-  return sum / 9.0f * PH_DIVIDER;
+  return sum / 9.0f;
+}
+
+// Lay 21 mau xen ke cho ca 3 cam bien analog. Mat khoang 0,2 giay.
+Analog readAnalog() {
+  uint32_t ph[21], tds[21], turbidity[21];
+  for (int i = 0; i < 21; i++) {
+    ph[i] = analogReadMilliVolts(PIN_PH);
+    tds[i] = analogReadMilliVolts(PIN_TDS);
+    turbidity[i] = analogReadMilliVolts(PIN_TURBIDITY);
+    delay(10);
+  }
+  return {middleAverage(ph) * PH_DIVIDER, middleAverage(tds), middleAverage(turbidity) * TURBIDITY_DIVIDER};
 }
 
 float phFromMilliVolts(float mv) {
@@ -127,6 +158,23 @@ float phFromMilliVolts(float mv) {
   const float slope = (PH_ACID_VALUE - PH_NEUTRAL_VALUE) / (PH_ACID_MV - PH_NEUTRAL_MV);
   const float ph = PH_NEUTRAL_VALUE + slope * (mv - PH_NEUTRAL_MV);
   return ph >= 0 && ph <= 14 ? ph : NAN;
+}
+
+// Cong thuc cua TDS Meter V1.0, bu nhiet do ve 25 do C
+float tdsFromMilliVolts(float mv, float tempC) {
+  const float t = isnan(tempC) ? 25.0f : tempC;
+  const float v = mv / 1000 / (1 + 0.02f * (t - 25));
+  return (133.42f * v * v * v - 255.86f * v * v + 857.39f * v) * 0.5f * TDS_FACTOR;
+}
+
+// Duong cong cua SEN0189: nuoc trong khoang 4,2V, cang duc dien ap cang thap.
+// Do phan giai thap: lech 10 mV da la vai chuc NTU, chi nen xem la uoc luong.
+float turbidityFromMilliVolts(float mv) {
+  if (mv < 100) return NAN;  // gan 0V: dut day hoac mat nguon
+  const float v = mv / TURBIDITY_CLEAR_MV * 4.2f;
+  if (v >= 4.2f) return 0;
+  if (v <= 2.5f) return 3000;
+  return constrain(-1120.4f * v * v + 5742.3f * v - 4352.9f, 0.0f, 3000.0f);
 }
 
 // Doc ket qua da yeu cau o lan do truoc, roi yeu cau lan moi. DS18B20 can 0,75 giay de do.
@@ -198,10 +246,12 @@ const char* valueText(char (&buf)[12], float v, int digits) {
 }
 
 const char* statusText(const Reading& r) {
-  if (isnan(r.tempC) || isnan(r.ph) || isnan(r.distanceCm)) return "LOI CAM BIEN";
+  if (isnan(r.tempC) || isnan(r.ph) || isnan(r.turbidityNtu) || isnan(r.distanceCm)) return "LOI CAM BIEN";
   if (r.ph < PH_MIN) return "HOI AXIT";
   if (r.ph > PH_MAX) return "HOI KIEM";
-  return "pH TOT";
+  if (r.turbidityNtu > TURBIDITY_MAX) return "NUOC DUC";
+  if (r.tdsPpm > TDS_MAX) return "TDS CAO";
+  return "AN TOAN";
 }
 
 const char* linkText() {
@@ -217,9 +267,9 @@ void showOnLcd(const Reading& r) {
   char line[32], a[12], b[12];
   snprintf(line, sizeof(line), "T:%sC pH:%s", valueText(a, r.tempC, 1), valueText(b, r.ph, 2));
   printLine(0, line);
-  snprintf(line, sizeof(line), "Flow: %.2f L/min", r.flowLpm);
+  snprintf(line, sizeof(line), "TDS:%s Duc:%s", valueText(a, r.tdsPpm, 0), valueText(b, r.turbidityNtu, 0));
   printLine(1, line);
-  snprintf(line, sizeof(line), "K.cach: %s cm", valueText(a, r.distanceCm, 1));
+  snprintf(line, sizeof(line), "F:%.2f Cach:%scm", r.flowLpm, valueText(a, r.distanceCm, 1));
   printLine(2, line);
   snprintf(line, sizeof(line), "%-13s%7s", statusText(r), linkText());
   printLine(3, line);
@@ -241,6 +291,8 @@ String toJson(const Reading& r) {
   String json = "{";
   addNumber(json, "temp_c", r.tempC, 1);
   addNumber(json, "ph", r.ph, 2);
+  addNumber(json, "tds_ppm", r.tdsPpm, 0);
+  addNumber(json, "turbidity_ntu", r.turbidityNtu, 1);
   addNumber(json, "distance_cm", r.distanceCm, 1);
   addNumber(json, "flow_lpm", r.flowLpm, 2);
   addNumber(json, "total_l", r.totalL, 2);
@@ -299,7 +351,7 @@ void setup() {
   printLine(1, "Dang khoi dong...");
 
   analogReadResolution(12);
-  analogSetPinAttenuation(PIN_PH, ADC_11db);
+  for (uint8_t pin : {PIN_PH, PIN_TDS, PIN_TURBIDITY}) analogSetPinAttenuation(pin, ADC_11db);
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
   pinMode(PIN_FLOW, INPUT_PULLUP);
@@ -344,8 +396,10 @@ void loop() {
   r.totalL = totalL;
   r.tempC = readTemperature();
   r.distanceCm = readDistance();
-  const float phMv = readPhMilliVolts();
-  r.ph = phFromMilliVolts(phMv);
+  const Analog mv = readAnalog();
+  r.ph = phFromMilliVolts(mv.phMv);
+  r.tdsPpm = tdsFromMilliVolts(mv.tdsMv, r.tempC);
+  r.turbidityNtu = turbidityFromMilliVolts(mv.turbidityMv);
 
   xSemaphoreTake(latestMutex, portMAX_DELAY);
   latest = r;
@@ -358,6 +412,8 @@ void loop() {
   }
 
   showOnLcd(r);
-  Serial.printf("T:%.1f C | pH:%.2f (%.0f mV) | Cach:%.1f cm | Xung:%lu | Flow:%.2f L/min | Tong:%.2f L | %s\n",
-                r.tempC, r.ph, phMv, r.distanceCm, (unsigned long)pulses, r.flowLpm, r.totalL, linkText());
+  Serial.printf("T:%.1f C | pH:%.2f (%.0f mV) | TDS:%.0f ppm (%.0f mV) | Duc:%.0f NTU (%.0f mV)", r.tempC, r.ph,
+                mv.phMv, r.tdsPpm, mv.tdsMv, r.turbidityNtu, mv.turbidityMv);
+  Serial.printf(" | Cach:%.1f cm | Xung:%lu | Flow:%.2f L/min | Tong:%.2f L | %s\n", r.distanceCm,
+                (unsigned long)pulses, r.flowLpm, r.totalL, linkText());
 }

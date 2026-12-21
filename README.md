@@ -1,0 +1,30 @@
+# Trạm quan trắc nước ESP32-S3
+
+Dashboard: https://smlabwatermonitoringsystem.vercel.app/
+
+## Sơ đồ chân (ESP32-S3 DevKitC-1 v1.4)
+
+| Linh kiện | Chân linh kiện | Chân ESP32-S3 | Nguồn | Mạch cần thêm |
+|---|---|---|---|---|
+| TDS | A | **GPIO 1** | 3V3 | Không |
+| Độ đục | OUT | **GPIO 2** | 5V | Cầu phân áp 10k + 20k |
+| pH (PH-4502C) | Po | **GPIO 4** | 5V | Cầu phân áp nếu đo axit mạnh |
+| Nhiệt độ (DS18B20) | DATA | **GPIO 5** | 3V3 | Điện trở 4,7k giữa DATA và 3V3 |
+| Lưu lượng (YF-S401) | Dây vàng | **GPIO 6** | 5V | Cầu phân áp 10k + 20k |
+| LCD 2004 I2C | SDA | **GPIO 8** | 5V | Nên có mạch chuyển mức 3,3V - 5V |
+| LCD 2004 I2C | SCL | **GPIO 9** | 5V | Nên có mạch chuyển mức 3,3V - 5V |
+| Relay 1 (bơm) | IN | **GPIO 10** | 5V ngoài | Firmware chưa điều khiển |
+| Relay 2 (cảnh báo, van) | IN | **GPIO 11** | 5V ngoài | Firmware chưa điều khiển |
+| Siêu âm (HC-SR04) | TRIG | **GPIO 12** | 5V | Không |
+| Siêu âm (HC-SR04) | ECHO | **GPIO 13** | 5V | Cầu phân áp 10k + 20k |
+
+Tất cả dây GND nối chung với GND của ESP32-S3.
+
+Cầu phân áp: tín hiệu cảm biến → điện trở 10k → chân GPIO, và từ chân GPIO → điện trở 20k → GND.
+
+## Các phần của dự án
+
+- `tram_nuoc.ino`: firmware. Điền Wi-Fi và `DEVICE_TOKEN` ở đầu file trước khi nạp, trên GitHub các giá trị này để trống.
+- `dashboard`: website.
+- `supabase`: cấu trúc cơ sở dữ liệu.
+- `Tram_Quan_Trac_Nuoc_AI_ESP32S3.pdf`: tài liệu dự án.
