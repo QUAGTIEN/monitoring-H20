@@ -25,17 +25,6 @@ export default function SettingsView() {
         <h1 className="text-xl font-semibold">Cài đặt</h1>
         <p className="text-sm text-ink-2">Đang ở chế độ chỉ xem. Phần đăng nhập để chỉnh sửa chưa được mở.</p>
       </div>
-      <Section title="Ngưỡng cảnh báo">
-        <Rows
-          rows={[
-            ["Độ pH", `${num(s.ph_min, 1)} đến ${num(s.ph_max, 1)}`],
-            ["Độ đục tối đa", `${num(s.turbidity_max, 1)} NTU`],
-            ["TDS tối đa", `${num(s.tds_max, 0)} ppm`],
-            ["Lưu lượng tối thiểu khi bơm chạy", `${num(s.flow_min, 1)} L/phút`],
-            ["Mực nước tối thiểu", `${num(s.level_min_pct, 0)}%`],
-          ]}
-        />
-      </Section>
       <Section title="Kích thước bể">
         <Rows
           rows={[

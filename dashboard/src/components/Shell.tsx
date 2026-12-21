@@ -1,10 +1,9 @@
 "use client";
 
-import { Bell, ChartLine, CircleDashed, LayoutDashboard, Settings } from "lucide-react";
+import { ChartLine, CircleDashed, LayoutDashboard, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, type ReactNode } from "react";
-import { badMetrics } from "@/lib/config";
 import { ago } from "@/lib/format";
 import type { Control, StationState } from "@/lib/types";
 import { StatusIcon } from "./ui";
@@ -30,7 +29,6 @@ export function useStation() {
 const NAV = [
   { path: "", label: "Tổng quan", Icon: LayoutDashboard },
   { path: "/history", label: "Lịch sử", Icon: ChartLine },
-  { path: "/alerts", label: "Cảnh báo", Icon: Bell },
   { path: "/settings", label: "Cài đặt", Icon: Settings },
 ];
 
@@ -42,7 +40,6 @@ const NOT_READY = {
 export default function Shell({ banner, children, ...station }: Station & { banner?: ReactNode; children: ReactNode }) {
   const { state: s, base } = station;
   const pathname = usePathname();
-  const alertCount = s.latest ? badMetrics(s.latest, s.settings).length : 0;
 
   return (
     <StationContext.Provider value={station}>
@@ -54,26 +51,17 @@ export default function Shell({ banner, children, ...station }: Station & { bann
           {NAV.map(({ path, label, Icon }) => {
             const href = base + path || "/";
             const active = pathname === href;
-            const badge = path === "/alerts" && alertCount > 0;
             return (
               <Link
                 key={path}
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs md:flex-none md:rounded-lg md:py-2 ${
+                className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs md:flex-none md:rounded-lg md:py-2 ${
                   active ? "font-medium text-accent md:bg-accent-soft" : "text-ink-2 hover:text-ink"
                 }`}
               >
-                <span className="relative">
-                  <Icon size={22} aria-hidden />
-                  {badge && (
-                    <span className="absolute -right-2.5 -top-1.5 grid size-4 place-items-center rounded-full bg-critical text-[11px] font-semibold text-white">
-                      {alertCount}
-                    </span>
-                  )}
-                </span>
+                <Icon size={22} aria-hidden />
                 {label}
-                {badge && <span className="sr-only">, {alertCount} thông số đang vượt ngưỡng</span>}
               </Link>
             );
           })}

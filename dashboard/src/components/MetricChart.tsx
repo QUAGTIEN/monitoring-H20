@@ -1,8 +1,8 @@
 "use client";
 
 import { memo, useMemo } from "react";
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { METRICS, RANGES, limitText, limitsOf, metricValue } from "@/lib/config";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { METRICS, RANGES, metricValue } from "@/lib/config";
 import { fmtDay, fmtTime, fmtTimeSec, num } from "@/lib/format";
 import type { MetricKey, RangeKey, Sample, StationSettings } from "@/lib/types";
 import { METRIC_ICONS } from "./metric-icons";
@@ -54,27 +54,14 @@ function MetricChart({
   const ticks = niceTicks(Math.min(domain[0], min), Math.max(domain[1], max));
   const lo = ticks[0];
   const hi = ticks[ticks.length - 1];
-  const limits = limitsOf(metric, settings);
-  const lines = [
-    { y: limits.max, text: "Tối đa", position: "insideBottomLeft" as const },
-    {
-      y: limits.min,
-      text: "Tối thiểu",
-      // Sát đáy thì đặt nhãn lên trên vạch để không đè trục thời gian.
-      position: (limits.min ?? 0) - lo < (hi - lo) * 0.15 ? ("insideBottomLeft" as const) : ("insideTopLeft" as const),
-    },
-  ].filter((l): l is typeof l & { y: number } => l.y !== undefined && l.y > lo && l.y < hi);
 
   return (
     <section id={metric} className={`scroll-mt-4 p-4 target:border-accent ${CARD}`}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h3 className="flex items-center gap-2 font-medium">
-          <Icon size={18} aria-hidden className="self-center text-ink-2" />
-          {name}
-          {unit && <span className="text-sm font-normal text-ink-2">{unit}</span>}
-        </h3>
-        <p className="text-sm text-ink-2">{limitText(metric, settings)}</p>
-      </div>
+      <h3 className="flex items-center gap-2 font-medium">
+        <Icon size={18} aria-hidden className="text-ink-2" />
+        {name}
+        {unit && <span className="text-sm font-normal text-ink-2">{unit}</span>}
+      </h3>
       {values.length === 0 ? (
         <p className="grid h-44 place-items-center text-sm text-ink-2">Không có số đo trong khung giờ này.</p>
       ) : (
@@ -106,21 +93,6 @@ function MetricChart({
                   axisLine={false}
                   tickLine={false}
                 />
-                {lines.map((l) => (
-                  <ReferenceLine
-                    key={l.text}
-                    y={l.y}
-                    stroke="var(--ink-2)"
-                    strokeWidth={1.5}
-                    strokeDasharray="6 4"
-                    label={{
-                      value: `${l.text} ${l.y.toLocaleString("vi-VN")}`,
-                      position: l.position,
-                      fill: "var(--ink-2)",
-                      fontSize: 12,
-                    }}
-                  />
-                ))}
                 <Tooltip
                   cursor={{ stroke: "var(--ink-2)" }}
                   isAnimationActive={false}

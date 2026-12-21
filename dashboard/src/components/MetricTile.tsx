@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { METRICS, isBad, limitText, limitsOf, metricValue, toneOf } from "@/lib/config";
+import { METRICS, metricValue } from "@/lib/config";
 import { num } from "@/lib/format";
 import type { MetricKey, Reading, StationSettings } from "@/lib/types";
 import { useStation } from "./Shell";
 import { METRIC_ICONS } from "./metric-icons";
-import { CARD, StatusIcon } from "./ui";
+import { CARD } from "./ui";
 
 const W = 300;
 const H = 40;
@@ -40,48 +40,34 @@ function Sparkline({ rows, metric, settings }: { rows: Reading[]; metric: Metric
   );
 }
 
-function LevelBar({ value, min, bad }: { value: number; min: number; bad: boolean }) {
+function LevelBar({ value }: { value: number }) {
   return (
-    <div className="relative mx-4 mb-4 h-3 rounded-full bg-accent-soft">
-      <div
-        className={`h-full rounded-full ${bad ? "bg-critical" : "bg-accent"}`}
-        style={{ width: `${Math.max(value, 2)}%` }}
-      />
-      <span aria-hidden className="absolute -inset-y-1 w-0.5 bg-ink" style={{ left: `${min}%` }} />
+    <div className="mx-4 mb-4 h-3 rounded-full bg-accent-soft">
+      <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(value, 2)}%` }} />
     </div>
   );
 }
 
-const STYLE = {
-  good: { card: "", icon: "bg-fill text-ink-2" },
-  warning: { card: "border-warning! bg-warning-soft!", icon: "bg-warning text-[#0b0b0b]" },
-  critical: { card: "border-critical! bg-critical-soft!", icon: "bg-critical text-white" },
-};
-
-/** Ô thông số. Giữ màu trung tính, chỉ đổi màu khi vượt ngưỡng. Bấm vào để mở biểu đồ. */
+/** Ô thông số. Bấm vào để mở biểu đồ. */
 export default function MetricTile({ metric, trend, wide }: { metric: MetricKey; trend?: boolean; wide?: boolean }) {
   const { state, base, latest } = useStation();
   const { settings, recent } = state;
   const m = METRICS[metric];
   const Icon = METRIC_ICONS[metric];
   const value = latest && metricValue(latest, metric, settings);
-  const bad = latest !== null && isBad(latest, metric, settings);
-  const tone = bad ? toneOf(metric) : "good";
 
-  let note = limitText(metric, settings);
+  let note: string | undefined;
   if (!latest) note = "Chưa có dữ liệu";
   else if (value === null) note = "Cảm biến không trả về số đo";
-  else if (metric === "flow_lpm" && !latest.pump_state) note = bad ? "Trạm đã ngắt bơm" : "Bơm đang tắt";
+  else if (metric === "level_pct") note = `Khoảng cách tới mặt nước ${num(latest.distance_cm!, 1)} cm`;
 
   return (
     <Link
       href={`${base}/history#${metric}`}
-      className={`flex flex-col justify-between overflow-hidden hover:border-axis ${CARD} ${STYLE[tone].card} ${
-        wide ? "col-span-2" : ""
-      }`}
+      className={`flex flex-col justify-between overflow-hidden hover:border-axis ${CARD} ${wide ? "col-span-2" : ""}`}
     >
       <div className="flex items-start gap-3 p-4">
-        <span className={`grid size-9 shrink-0 place-items-center rounded-full ${STYLE[tone].icon}`}>
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-fill text-ink-2">
           <Icon size={20} aria-hidden />
         </span>
         <div className="min-w-0">
@@ -90,15 +76,10 @@ export default function MetricTile({ metric, trend, wide }: { metric: MetricKey;
             {value === null ? "–" : num(value, m.digits)}
             {value !== null && m.unit && <span className="ml-1 text-sm font-normal text-ink-2">{m.unit}</span>}
           </p>
-          <p className={`mt-0.5 flex items-center gap-1 text-sm ${bad ? "text-ink" : "text-ink-2"}`}>
-            {bad && <StatusIcon tone={tone} size={14} />}
-            {note}
-          </p>
+          {note && <p className="mt-0.5 text-sm text-ink-2">{note}</p>}
         </div>
       </div>
-      {metric === "level_pct" && value !== null && (
-        <LevelBar value={value} min={limitsOf(metric, settings).min ?? 0} bad={bad} />
-      )}
+      {metric === "level_pct" && value !== null && <LevelBar value={value} />}
       {trend && <Sparkline rows={recent} metric={metric} settings={settings} />}
     </Link>
   );

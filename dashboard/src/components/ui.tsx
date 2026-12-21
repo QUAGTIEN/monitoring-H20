@@ -1,6 +1,5 @@
-import { CircleCheck, CircleX, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Tone } from "@/lib/config";
 
 /** Nhóm nội dung có tiêu đề, là đơn vị bố cục chính của mọi trang. */
 export function Section({
@@ -74,12 +73,11 @@ export function Segmented<T extends string>({
 
 const TONE = {
   good: { Icon: CircleCheck, color: "text-good-ink" },
-  warning: { Icon: TriangleAlert, color: "text-warning-ink" },
   critical: { Icon: CircleX, color: "text-critical-ink" },
 };
 
 /** Biểu tượng trạng thái: luôn đi kèm chữ, không chỉ dựa vào màu. */
-export function StatusIcon({ tone, size = 16 }: { tone: Tone; size?: number }) {
+export function StatusIcon({ tone, size = 16 }: { tone: keyof typeof TONE; size?: number }) {
   const { Icon, color } = TONE[tone];
   return <Icon size={size} aria-hidden className={`shrink-0 ${color}`} />;
 }

@@ -6,9 +6,8 @@ import {
   RANGES,
   SEND_INTERVAL_MS,
   classify,
-  findAlerts,
 } from "./config";
-import type { AlertEvent, Control, Reading, Sample, StationState } from "./types";
+import type { Control, Reading, Sample, StationState } from "./types";
 
 export type Scenario = "normal" | "acid" | "alkaline" | "turbid" | "clog" | "low_water" | "offline";
 type MockState = StationState & { scenario: Scenario };
@@ -20,8 +19,6 @@ let state = EMPTY;
 let timer: ReturnType<typeof setInterval> | undefined;
 /** Số mẫu liên tiếp bị tắc ống hoặc cạn nước. */
 let faultTicks = 0;
-/** Cảnh báo cũ để trang Cảnh báo có nội dung xem thử. */
-let pastAlerts: AlertEvent[] = [];
 /** Số mẫu đã cộng vào ô cuối của chuỗi trung bình. */
 const bucketCount = { "24h": 1, "7d": 1 };
 const listeners = new Set<() => void>();
@@ -81,11 +78,6 @@ function seed() {
       relay2_state: false,
     });
   }
-  pastAlerts = [
-    { metric: "turbidity_ntu", start: now - 9 * HOUR, end: now - 9 * HOUR + 14 * 60_000, min: 2.1, max: 6.8 },
-    { metric: "ph", start: now - 31 * HOUR, end: now - 31 * HOUR + 6 * 60_000, min: 5.92, max: 6.48 },
-    { metric: "flow_lpm", start: now - 76 * HOUR, end: now - 76 * HOUR + 45_000, min: 0, max: 0.12 },
-  ];
   state = {
     ...EMPTY,
     status: "ready",
@@ -94,7 +86,6 @@ function seed() {
     latest: recent[recent.length - 1],
     recent,
     series: { "1h": recent, "24h": seedSeries("24h", now), "7d": seedSeries("7d", now) },
-    alerts: pastAlerts,
   };
 }
 
@@ -179,7 +170,6 @@ function tick() {
     latest: r,
     recent,
     series: { "1h": recent, "24h": addToBucket("24h", r), "7d": addToBucket("7d", r) },
-    alerts: [...findAlerts(recent, DEFAULT_SETTINGS), ...pastAlerts],
   });
 }
 

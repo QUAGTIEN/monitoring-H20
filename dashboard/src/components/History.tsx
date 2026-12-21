@@ -2,12 +2,12 @@
 
 import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
-import { LABELS, METRIC_LIST, RANGES, metricValue } from "@/lib/config";
+import { METRIC_LIST, RANGES, metricValue } from "@/lib/config";
 import { fmtTimeSec, num } from "@/lib/format";
 import type { RangeKey, Reading } from "@/lib/types";
 import MetricChart from "./MetricChart";
 import { useStation } from "./Shell";
-import { CARD, Section, Segmented, StatusIcon } from "./ui";
+import { CARD, Section, Segmented } from "./ui";
 
 const RANGE_OPTIONS = (Object.keys(RANGES) as RangeKey[]).map((value) => ({ value, label: RANGES[value].label }));
 
@@ -19,8 +19,6 @@ const CSV_COLUMNS = [
   "flow_lpm",
   "distance_cm",
   "total_l",
-  "ai_label",
-  "ai_confidence",
   "pump_state",
   "relay2_state",
 ] as const;
@@ -92,7 +90,6 @@ export default function History() {
                       {m.unit && `, ${m.unit}`}
                     </th>
                   ))}
-                  <th className="px-4 py-2.5 text-left font-normal">Kết luận</th>
                 </tr>
               </thead>
               <tbody>
@@ -107,12 +104,6 @@ export default function History() {
                         </td>
                       );
                     })}
-                    <td className="px-4 py-2">
-                      <span className="flex items-center gap-1.5">
-                        <StatusIcon tone={LABELS[r.ai_label].tone} size={14} />
-                        {LABELS[r.ai_label].text}
-                      </span>
-                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1,9 +1,6 @@
-import { num } from "./format";
 import type {
-  AlertEvent,
   MetricKey,
   RangeKey,
-  Reading,
   Sample,
   StationSettings,
   StationState,
@@ -32,7 +29,6 @@ export const EMPTY_STATE: StationState = {
   latest: null,
   recent: [],
   series: { "1h": [], "24h": [], "7d": [] },
-  alerts: [],
   control: { mode: "auto", relay1_target: true, relay2_target: false },
   settings: DEFAULT_SETTINGS,
 };
@@ -70,69 +66,17 @@ export function metricValue(p: Sample, key: MetricKey, s: StationSettings): numb
   return Math.min(100, Math.max(0, pct));
 }
 
-export function limitsOf(key: MetricKey, s: StationSettings): { min?: number; max?: number } {
-  switch (key) {
-    case "ph":
-      return { min: s.ph_min, max: s.ph_max };
-    case "turbidity_ntu":
-      return { max: s.turbidity_max };
-    case "tds_ppm":
-      return { max: s.tds_max };
-    case "flow_lpm":
-      return { min: s.flow_min };
-    case "level_pct":
-      return { min: s.level_min_pct };
-    case "temp_c":
-      return {};
-  }
-}
-
-/** Ghép số với đơn vị: "13%", "2,15 L/phút", "7,20". */
-export const withUnit = (text: string, unit: string) => (unit === "%" ? `${text}%` : `${text} ${unit}`.trim());
-
-/** Số ngưỡng: giữ một chữ số thập phân khi cần, 1000 không thành 1.000,0. */
-const limitNum = (v: number) => num(v, Number.isInteger(v) ? 0 : 1);
-
-export function limitText(key: MetricKey, s: StationSettings): string {
-  const { min, max } = limitsOf(key, s);
-  const { unit } = METRICS[key];
-  if (min !== undefined && max !== undefined) return `Ngưỡng ${num(min, 1)} – ${num(max, 1)}`;
-  if (max !== undefined) return `Tối đa ${withUnit(limitNum(max), unit)}`;
-  if (min !== undefined) return `Tối thiểu ${withUnit(limitNum(min), unit)}`;
-  return "Chỉ theo dõi";
-}
-
-export type Tone = "good" | "warning" | "critical";
-
-/** Thông số này có đang vượt ngưỡng không. */
-export function isBad(r: Reading, key: MetricKey, s: StationSettings): boolean {
-  if (key === "flow_lpm") {
-    // Bơm tắt thì lưu lượng bằng 0 là bình thường.
-    return r.ai_label === "clog" || (r.pump_state && r.flow_lpm !== null && r.flow_lpm < s.flow_min);
-  }
-  const v = metricValue(r, key, s);
-  if (v === null) return false;
-  const { min, max } = limitsOf(key, s);
-  return (min !== undefined && v < min) || (max !== undefined && v > max);
-}
-
-export const badMetrics = (r: Reading, s: StationSettings) => METRIC_LIST.filter((m) => isBad(r, m.key, s));
-
-/** Lỗi vận hành nặng hơn lỗi chất lượng nước vì có thể làm hỏng bơm. */
-export const toneOf = (key: MetricKey): Tone =>
-  key === "flow_lpm" || key === "level_pct" ? "critical" : "warning";
-
-export const LABELS: Record<WaterLabel, { text: string; tone: Tone }> = {
-  safe: { text: "An toàn", tone: "good" },
-  acid: { text: "Hơi axit", tone: "warning" },
-  alkaline: { text: "Hơi kiềm", tone: "warning" },
-  turbid: { text: "Nước đục", tone: "warning" },
-  high_tds: { text: "TDS cao", tone: "warning" },
-  clog: { text: "Nghi tắc ống", tone: "critical" },
-  low_water: { text: "Cạn nước", tone: "critical" },
+export const LABELS: Record<WaterLabel, string> = {
+  safe: "An toàn",
+  acid: "Hơi axit",
+  alkaline: "Hơi kiềm",
+  turbid: "Nước đục",
+  high_tds: "TDS cao",
+  clog: "Nghi tắc ống",
+  low_water: "Cạn nước",
 };
 
-/** Luật phân loại tạm thời, dùng cho trạm giả lập đến khi có mô hình AI. */
+/** Luật phân loại tạm thời, chỉ để điền cột ai_label khi lưu. Dashboard không hiển thị kết luận này. */
 export function classify(p: Sample, pumpOn: boolean, s: StationSettings): WaterLabel {
   const over = (v: number | null, max: number) => v !== null && v > max;
   const under = (v: number | null, min: number) => v !== null && v < min;
@@ -143,32 +87,4 @@ export function classify(p: Sample, pumpOn: boolean, s: StationSettings): WaterL
   if (over(p.turbidity_ntu, s.turbidity_max)) return "turbid";
   if (over(p.tds_ppm, s.tds_max)) return "high_tds";
   return "safe";
-}
-
-/** Gom các bản ghi vượt ngưỡng thành từng lần. Cùng cách tính với hàm SQL alert_events. */
-export function findAlerts(readings: Reading[], s: StationSettings): AlertEvent[] {
-  const lastT = readings[readings.length - 1]?.t;
-  const events: AlertEvent[] = [];
-  for (const m of METRIC_LIST) {
-    let open: (AlertEvent & { last: number }) | undefined;
-    const close = () => {
-      if (!open) return;
-      const { last, ...event } = open;
-      events.push({ ...event, end: last === lastT ? null : last });
-    };
-    for (const r of readings) {
-      const v = metricValue(r, m.key, s);
-      if (v === null || !isBad(r, m.key, s)) continue;
-      if (open && r.t - open.last <= MIN) {
-        open.last = r.t;
-        open.min = Math.min(open.min, v);
-        open.max = Math.max(open.max, v);
-      } else {
-        close();
-        open = { metric: m.key, start: r.t, end: null, min: v, max: v, last: r.t };
-      }
-    }
-    close();
-  }
-  return events.sort((a, b) => b.start - a.start);
 }
