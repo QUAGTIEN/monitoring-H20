@@ -44,7 +44,7 @@ function AlertRow({ e, settings, now }: { e: AlertEvent; settings: StationSettin
 }
 
 export default function Alerts() {
-  const { state } = useStation();
+  const { state, latest } = useStation();
   const { alerts, settings, now } = state;
   const ongoing = alerts.filter((e) => e.end === null);
   const past = alerts.filter((e) => e.end !== null);
@@ -65,7 +65,7 @@ export default function Alerts() {
         <h1 className="text-xl font-semibold">Cảnh báo</h1>
         <p className="text-sm text-ink-2">Các lần vượt ngưỡng trong 7 ngày qua, kèm giá trị lệch xa nhất</p>
       </div>
-      <Section title="Đang vượt ngưỡng">{list(ongoing, "Mọi thông số đang trong ngưỡng.")}</Section>
+      <Section title="Đang vượt ngưỡng">{list(ongoing, latest ? "Mọi thông số đang trong ngưỡng." : "Chưa có dữ liệu.")}</Section>
       <Section title="Đã kết thúc">{list(past, "Chưa có lần vượt ngưỡng nào trong 7 ngày qua.")}</Section>
     </div>
   );

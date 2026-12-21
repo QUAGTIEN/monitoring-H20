@@ -27,5 +27,3 @@ Cấu trúc cơ sở dữ liệu nằm trong `../supabase/migrations`.
 - Cảm biến không đọc được thì gửi `null`.
 - `ai_label`, `ai_confidence` không bắt buộc. Thiếu `ai_label` thì website phân loại theo ngưỡng.
 - Trả về `control` (lệnh bơm, cảnh báo) và `settings` (ngưỡng) để trạm làm theo.
-
-Thử khi chưa có phần cứng: `npm run esp32`, thêm `-- --local` để gửi tới máy mình.

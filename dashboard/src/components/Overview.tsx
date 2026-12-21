@@ -1,6 +1,6 @@
 "use client";
 
-import { Droplets, Gauge, SlidersHorizontal } from "lucide-react";
+import { CircleDashed, Droplets, Gauge, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { LABELS, badMetrics } from "@/lib/config";
 import { num } from "@/lib/format";
@@ -18,22 +18,28 @@ const VERDICT = {
 export default function Overview() {
   const { state, base, latest } = useStation();
   const { settings, online } = state;
-  const verdict = LABELS[latest.ai_label];
-  const bad = badMetrics(latest, settings);
+  const verdict = latest && LABELS[latest.ai_label];
+  const bad = latest ? badMetrics(latest, settings) : [];
 
   return (
-    <div className={online ? "" : "opacity-60"}>
+    <div className={latest && !online ? "opacity-60" : ""}>
       <div
-        className={`mb-6 flex flex-wrap items-center justify-between gap-x-8 gap-y-2 rounded-xl border px-4 py-3 ${VERDICT[verdict.tone]}`}
+        className={`mb-6 flex flex-wrap items-center justify-between gap-x-8 gap-y-2 rounded-xl border px-4 py-3 ${VERDICT[verdict?.tone ?? "good"]}`}
       >
         <div className="flex items-center gap-3" aria-live="polite">
-          <StatusIcon tone={verdict.tone} size={28} />
+          {verdict ? (
+            <StatusIcon tone={verdict.tone} size={28} />
+          ) : (
+            <CircleDashed size={28} aria-hidden className="shrink-0 text-ink-2" />
+          )}
           <div>
-            <h1 className="text-xl font-semibold leading-7">{verdict.text}</h1>
+            <h1 className="text-xl font-semibold leading-7">{verdict?.text ?? "Chưa có dữ liệu"}</h1>
             <p className="text-sm text-ink-2">
-              {latest.ai_confidence === null
-                ? "Phân loại theo ngưỡng, chưa dùng AI"
-                : `AI phân loại, độ tin cậy ${num(latest.ai_confidence, 0)}%`}
+              {!latest
+                ? "Số liệu sẽ tự hiện ra khi trạm gửi lần đo đầu tiên"
+                : latest.ai_confidence === null
+                  ? "Phân loại theo ngưỡng, chưa dùng AI"
+                  : `AI phân loại, độ tin cậy ${num(latest.ai_confidence, 0)}%`}
             </p>
           </div>
         </div>
@@ -42,7 +48,7 @@ export default function Overview() {
             Vượt ngưỡng: {bad.map((m) => m.name).join(", ")}
           </Link>
         ) : (
-          <p className="text-sm text-ink-2">Không có thông số nào vượt ngưỡng</p>
+          latest && <p className="text-sm text-ink-2">Không có thông số nào vượt ngưỡng</p>
         )}
       </div>
 
@@ -61,7 +67,7 @@ export default function Overview() {
             <MetricTile metric="flow_lpm" wide trend />
             <p className={`col-span-2 flex justify-between gap-4 px-4 py-3 text-sm ${CARD}`}>
               Tổng đã bơm
-              <span className="font-medium">{num(latest.total_l, 0)} lít</span>
+              <span className="font-medium">{latest ? `${num(latest.total_l, 0)} lít` : "–"}</span>
             </p>
           </div>
         </Section>

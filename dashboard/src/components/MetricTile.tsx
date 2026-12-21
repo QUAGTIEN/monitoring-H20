@@ -64,12 +64,13 @@ export default function MetricTile({ metric, trend, wide }: { metric: MetricKey;
   const { settings, recent } = state;
   const m = METRICS[metric];
   const Icon = METRIC_ICONS[metric];
-  const value = metricValue(latest, metric, settings);
-  const bad = isBad(latest, metric, settings);
+  const value = latest && metricValue(latest, metric, settings);
+  const bad = latest !== null && isBad(latest, metric, settings);
   const tone = bad ? toneOf(metric) : "good";
 
   let note = limitText(metric, settings);
-  if (value === null) note = "Cảm biến không trả về số đo";
+  if (!latest) note = "Chưa có dữ liệu";
+  else if (value === null) note = "Cảm biến không trả về số đo";
   else if (metric === "flow_lpm" && !latest.pump_state) note = bad ? "Trạm đã ngắt bơm" : "Bơm đang tắt";
 
   return (

@@ -1,12 +1,12 @@
 "use client";
 
-import { Bell, ChartLine, LayoutDashboard, Settings } from "lucide-react";
+import { Bell, ChartLine, CircleDashed, LayoutDashboard, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, type ReactNode } from "react";
 import { badMetrics } from "@/lib/config";
 import { ago } from "@/lib/format";
-import type { Control, Reading, StationState } from "@/lib/types";
+import type { Control, StationState } from "@/lib/types";
 import { StatusIcon } from "./ui";
 
 interface Station {
@@ -20,11 +20,11 @@ interface Station {
 
 const StationContext = createContext<Station | null>(null);
 
-/** Dùng trong các trang. Shell chỉ hiện trang khi đã có ít nhất một lần đo. */
+/** Dùng trong các trang. latest là null khi trạm chưa gửi lần đo nào. */
 export function useStation() {
   const station = useContext(StationContext);
-  if (!station?.state.latest) throw new Error("useStation phải nằm trong Shell và sau khi có dữ liệu");
-  return { ...station, latest: station.state.latest as Reading };
+  if (!station) throw new Error("useStation phải nằm trong Shell");
+  return { ...station, latest: station.state.latest };
 }
 
 const NAV = [
@@ -34,9 +34,8 @@ const NAV = [
   { path: "/settings", label: "Cài đặt", Icon: Settings },
 ];
 
-const NO_DATA: Record<StationState["status"], string> = {
+const NOT_READY = {
   loading: "Đang tải dữ liệu…",
-  ready: "Chưa có lần đo nào. Số liệu sẽ tự hiện ra khi trạm gửi bản ghi đầu tiên.",
   error: "Không tải được dữ liệu. Kiểm tra kết nối mạng, trang sẽ tự thử lại sau mỗi phút.",
 };
 
@@ -83,6 +82,12 @@ export default function Shell({ banner, children, ...station }: Station & { bann
         <header className="border-b border-line bg-surface">
           <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 md:px-6">
             <p className="text-lg font-medium">Trạm quan trắc nước</p>
+            {s.status === "ready" && !s.latest && (
+              <p className="flex items-center gap-2 text-sm text-ink-2">
+                <CircleDashed size={16} aria-hidden />
+                Chưa có dữ liệu
+              </p>
+            )}
             {s.latest && (
               <p className="flex items-center gap-2 text-sm">
                 <StatusIcon tone={s.online ? "good" : "critical"} />
@@ -95,11 +100,11 @@ export default function Shell({ banner, children, ...station }: Station & { bann
 
         <main className="mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6">
           {banner}
-          {!s.latest ? (
-            <p className="py-24 text-center text-ink-2">{NO_DATA[s.status]}</p>
+          {!s.latest && s.status !== "ready" ? (
+            <p className="py-24 text-center text-ink-2">{NOT_READY[s.status]}</p>
           ) : (
             <>
-              {!s.online && (
+              {s.latest && !s.online && (
                 <p role="alert" className="mb-4 rounded-xl bg-critical-soft px-4 py-3 text-sm">
                   <strong className="font-semibold">Trạm không gửi dữ liệu.</strong> Các số bên dưới là lần đo cuối
                   cùng. Kiểm tra nguồn điện và Wi-Fi của trạm.

@@ -16,16 +16,18 @@ function RelayTile({
 }: {
   name: string;
   icon: LucideIcon;
-  actual: boolean;
+  /** null khi trạm chưa gửi lần đo nào. */
+  actual: boolean | null;
   target: boolean;
   manual: boolean;
   enabled: boolean;
   blocked?: boolean;
   onToggle: (v: boolean) => void;
 }) {
-  const on = manual ? target : actual;
+  const on = actual !== null && (manual ? target : actual);
   let status = actual ? "Đang bật" : "Đang tắt";
-  if (blocked) status = "Trạm đã tự ngắt để bảo vệ bơm";
+  if (actual === null) status = "Chưa có dữ liệu";
+  else if (blocked) status = "Trạm đã tự ngắt để bảo vệ bơm";
   else if (manual && enabled && target !== actual) status += ", chờ trạm nhận lệnh";
 
   return (
@@ -91,17 +93,17 @@ export default function Controls() {
       <RelayTile
         name="Bơm tuần hoàn"
         icon={Fan}
-        actual={latest.pump_state}
+        actual={latest && latest.pump_state}
         target={control.relay1_target}
         manual={manual}
         enabled={enabled}
-        blocked={!latest.pump_state && (latest.ai_label === "clog" || latest.ai_label === "low_water")}
+        blocked={latest !== null && !latest.pump_state && (latest.ai_label === "clog" || latest.ai_label === "low_water")}
         onToggle={(relay1_target) => onControl?.({ relay1_target })}
       />
       <RelayTile
         name="Cảnh báo / Van"
         icon={Siren}
-        actual={latest.relay2_state}
+        actual={latest && latest.relay2_state}
         target={control.relay2_target}
         manual={manual}
         enabled={enabled}
