@@ -25,6 +25,9 @@
  * chan Po cua pH va chan OUT cua cam bien do duc co the ra toi 5V, phai qua cau phan ap
  * 10k (noi tiep) + 20k (xuong GND). TDS cap nguon 3V3, noi thang tin hieu.
  * DS18B20 can dien tro 4.7k noi giua DATA va 3V3.
+ *
+ * AI: water_model.h (cay quyet dinh, sinh tu software/ai/train_model.py) phan loai nuoc thanh
+ * UONG DUOC / SINH HOAT / TUOI TIEU / O NHIEM tu pH, TDS, do duc. Ket qua hien o dong 4 LCD.
  */
 
 #include <DallasTemperature.h>
@@ -34,6 +37,8 @@
 #include <OneWire.h>
 #include <WiFi.h>
 #include <Wire.h>
+
+#include "water_model.h"
 
 // ===================== DIEN THONG TIN O DAY =====================
 // ESP32 chi dung duoc Wi-Fi 2.4 GHz. De trong ten Wi-Fi thi tram chi do va hien LCD.
@@ -90,6 +95,15 @@ constexpr float TDS_FACTOR = 1.0f;
 constexpr float FLOW_HZ_PER_LPM = 98.0f;
 
 // Nguong chi dung cho dong trang thai tren LCD. Website tu dung nguong cua no.
+// ===================== AI =====================
+// Nhan AI phai giong nhau AI_STABLE_COUNT lan do lien tiep moi doi, de LCD khong nhay nhan.
+constexpr uint8_t AI_STABLE_COUNT = 3;
+// Website hien chi nhan 7 nhan cu (safe, acid, ...). Gui 4 nhan moi khi website chua ho tro
+// se bi tu choi TOAN BO so do. Chi doi thanh true sau khi da cap nhat dashboard va Supabase.
+constexpr bool SEND_AI_LABEL = false;
+// Ten nhan gui len web, theo thu tu WaterClass trong water_model.h
+const char* const AI_LABEL_KEY[4] = {"drinkable", "domestic", "irrigation", "polluted"};
+
 constexpr float PH_MIN = 6.5f;
 constexpr float PH_MAX = 8.5f;
 constexpr float TURBIDITY_MAX = 2.0f;
@@ -108,6 +122,8 @@ struct Reading {
   float distanceCm = NAN;
   float flowLpm = 0;
   float totalL = 0;
+  int8_t aiClass = -1;  // -1: chua du so do de phan loai
+  float aiConfidence = NAN;
 };
 
 // mV cua 3 cam bien analog, da tinh nguoc qua cau phan ap. NAN khi khong doc duoc ADS.
@@ -301,6 +317,29 @@ const char* statusText(const Reading& r) {
   return "AN TOAN";
 }
 
+// Phan loai bang AI, chi doi nhan khi nhan moi on dinh AI_STABLE_COUNT lan lien tiep
+void classifyWater(Reading& r) {
+  static int8_t shown = -1, candidate = -1;
+  static uint8_t streak = 0;
+  static float shownConfidence = NAN;
+  if (isnan(r.ph) || isnan(r.tdsPpm) || isnan(r.turbidityNtu)) {
+    shown = candidate = -1;
+    streak = 0;
+    return;
+  }
+  float confidence = 0;
+  const int8_t k = water_classify(r.ph, r.tdsPpm, r.turbidityNtu, r.tempC, &confidence);
+  streak = (k == candidate) ? streak + 1 : 1;
+  candidate = k;
+  if (shown < 0 || (k != shown && streak >= AI_STABLE_COUNT)) {
+    if (shown >= 0) Serial.printf("[AI] Doi nhan: %s -> %s\n", WATER_CLASS_NAME[shown], WATER_CLASS_NAME[k]);
+    shown = k;
+  }
+  if (k == shown) shownConfidence = confidence;
+  r.aiClass = shown;
+  r.aiConfidence = shownConfidence;
+}
+
 const char* linkText() {
   switch (webLink) {
     case Link::OK: return "WEB:OK";
@@ -318,7 +357,8 @@ void showOnLcd(const Reading& r) {
   printLine(1, line);
   snprintf(line, sizeof(line), "F:%.2f Cach:%scm", r.flowLpm, valueText(a, r.distanceCm, 1));
   printLine(2, line);
-  snprintf(line, sizeof(line), "%-13s%7s", statusText(r), linkText());
+  // Dong 4: nhan AI khi du pH, TDS, do duc; neu khong thi bao trang thai cu (vd LOI CAM BIEN)
+  snprintf(line, sizeof(line), "%-13s%7s", r.aiClass >= 0 ? WATER_CLASS_NAME[r.aiClass] : statusText(r), linkText());
   printLine(3, line);
 }
 
@@ -346,7 +386,14 @@ String toJson(const Reading& r) {
   // Chua noi relay: co nuoc chay thi coi nhu bom dang chay.
   json += "\"pump_state\":";
   json += r.flowLpm > 0 ? "true" : "false";
-  json += ",\"relay2_state\":false}";
+  json += ",\"relay2_state\":false";
+  if (SEND_AI_LABEL && r.aiClass >= 0) {
+    json += ",\"ai_label\":\"";
+    json += AI_LABEL_KEY[r.aiClass];
+    json += "\",\"ai_confidence\":";
+    json += String(r.aiConfidence, 1);
+  }
+  json += '}';
   return json;
 }
 
@@ -447,6 +494,7 @@ void loop() {
   r.ph = phFromMilliVolts(mv.phMv);
   r.tdsPpm = tdsFromMilliVolts(mv.tdsMv, r.tempC);
   r.turbidityNtu = turbidityFromMilliVolts(mv.turbidityMv);
+  classifyWater(r);
 
   xSemaphoreTake(latestMutex, portMAX_DELAY);
   latest = r;
@@ -461,6 +509,7 @@ void loop() {
   showOnLcd(r);
   Serial.printf("T:%.1f C | pH:%.2f (%.0f mV) | TDS:%.0f ppm (%.0f mV) | Duc:%.0f NTU (%.0f mV)", r.tempC, r.ph,
                 mv.phMv, r.tdsPpm, mv.tdsMv, r.turbidityNtu, mv.turbidityMv);
-  Serial.printf(" | Cach:%.1f cm | Xung:%lu | Flow:%.2f L/min | Tong:%.2f L | %s\n", r.distanceCm,
-                (unsigned long)pulses, r.flowLpm, r.totalL, linkText());
+  Serial.printf(" | Cach:%.1f cm | Xung:%lu | Flow:%.2f L/min | Tong:%.2f L | AI:%s | %s\n", r.distanceCm,
+                (unsigned long)pulses, r.flowLpm, r.totalL, r.aiClass >= 0 ? WATER_CLASS_NAME[r.aiClass] : "--",
+                linkText());
 }
