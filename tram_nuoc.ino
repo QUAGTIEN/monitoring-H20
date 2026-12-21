@@ -1,40 +1,30 @@
 /*
  * TRAM QUAN TRAC NUOC
- * Cam bien: nhiet do (DS18B20), pH (DFRobot SEN0161 V1.1), TDS (TDS Meter V1.0), do duc,
- *           khoang cach (HC-SR04), luu luong (YF-S401)
- * pH, do duc va TDS doc qua ADS1115 16 bit, chung bus I2C voi LCD.
+ * 6 cam bien: nhiet do (DS18B20), pH, TDS, do duc, khoang cach (HC-SR04), luu luong (YF-S401)
  * Man hinh LCD 2004 I2C, gui so do len website moi 5 giay.
  *
- * Board: ESP32S3 Dev Module (core esp32 3.x)
  * Thu vien (Arduino Library Manager): OneWire, DallasTemperature, LiquidCrystal I2C
- * ADS1115 doc thang qua Wire, khong can cai thu vien.
  *
- * SO DO NOI DAY (ESP32-S3 DevKitC-1)
+ * SO DO CHAN (ESP32-S3 DevKitC-1 v1.4, theo tai lieu du an)
  *
- *   LCD 2004      VCC 5V | GND | SDA GPIO 8 | SCL GPIO 9
- *   ADS1115       VDD 3V3 (KHONG cap 5V: tro keo I2C tren module se dua 5V vao ESP32)
- *                 GND | SDA GPIO 8 | SCL GPIO 9 | ADDR noi GND (dia chi 0x48)
- *   pH SEN0161    "+" 5V | "-" GND | "A" -> ADS1115 A0
- *   Do duc        VCC 5V | GND | OUT -> tro 10k -> ADS1115 A1, va A1 -> tro 20k -> GND
- *                 (cau phan ap: 4.5V cua cam bien con 3.0V)
- *   TDS V1.0      "+" GPIO 7 (ESP32 cap nguon, tat di khi do pH de khong nhieu nhau)
- *                 "-" GND | "A" -> ADS1115 A2
- *   DS18B20       VCC 3V3 | GND | DATA GPIO 5, tro 4.7k giua DATA va 3V3
- *   YF-S401       Do 5V | Den GND | Vang -> tro 10k -> GPIO 6, va GPIO 6 -> tro 20k -> GND
- *   HC-SR04       VCC 5V | GND | TRIG GPIO 12 | ECHO -> tro 10k -> GPIO 13, va GPIO 13 -> tro 20k -> GND
- *   GPIO 10, 11   de danh cho 2 relay (chua dung)
+ *   DS18B20, DATA        GPIO 5
+ *   Luu luong, day vang  GPIO 6
+ *   SDA (LCD + ADS1115)  GPIO 8
+ *   SCL (LCD + ADS1115)  GPIO 9
+ *   HC-SR04 TRIG         GPIO 12
+ *   HC-SR04 ECHO         GPIO 13
  *
- * ADS1115 cap 3.3V nen moi kenh chi do toi ~3.3V:
- *   pH: 3.3V tuong ung pH ~11.5, du cho nuoc may, mua, gieng, ao.
- *   TDS: toi da 2.3V. Do duc: da qua cau phan ap.
+ * Mach GY-ADS1115 / ADS1015: VDD noi 3V3, ADDR noi GND (dia chi 0x48), ALRT de trong
+ *   A0  pH, chan Po
+ *   A1  TDS, chan A
+ *   A2  Do duc, chan OUT
  *
- * HIEU CHUAN: go lenh trong Serial Monitor (115200, chon "Newline"), luu vao flash, mat dien khong mat.
- *   ph686      dau do pH dang ngam dung dich chuan 6.86 (cho so mV on dinh ~1 phut roi moi go)
- *   ph401      dau do pH dang ngam dung dich chuan 4.01
- *   duc0       cam bien do duc dang ngam nuoc trong (nuoc cat / nuoc tinh khiet)
- *   tds 707    dau TDS dang ngam dung dich chuan 707 ppm (thay so cho dung chai cua ban)
- *   show       xem thong so hieu chuan
- *   reset      ve mac dinh
+ * HC-SR04 chua co trong tai lieu nen dung 12 va 13 (10 va 11 da danh cho relay).
+ *
+ * DIEN AP: chan ESP32 va chan A0-A3 cua ADS chi chiu 3.3V. ECHO, day vang cam bien luu luong,
+ * chan Po cua pH va chan OUT cua cam bien do duc co the ra toi 5V, phai qua cau phan ap
+ * 10k (noi tiep) + 20k (xuong GND). TDS cap nguon 3V3, noi thang tin hieu.
+ * DS18B20 can dien tro 4.7k noi giua DATA va 3V3.
  */
 
 #include <DallasTemperature.h>
@@ -42,7 +32,6 @@
 #include <LiquidCrystal_I2C.h>
 #include <NetworkClientSecure.h>
 #include <OneWire.h>
-#include <Preferences.h>
 #include <WiFi.h>
 #include <Wire.h>
 
@@ -54,77 +43,68 @@
 #define DEVICE_TOKEN ""
 #define INGEST_URL "https://smlabwatermonitoringsystem.vercel.app/api/ingest"
 
-// ===================== BAT / TAT CAM BIEN =====================
-// Chua lap cam bien nao thi doi thanh false, LCD se hien "--" thay vi bao loi.
-constexpr bool USE_FLOW = true;
-constexpr bool USE_HCSR04 = true;
-// true: chan "+" cua TDS noi GPIO 7. false: noi thang 3V3 (pH se bi nhieu khi chung coc nuoc).
-constexpr bool TDS_POWER_FROM_GPIO = true;
-
 // ===================== CHAN =====================
 #if !CONFIG_IDF_TARGET_ESP32S3
 #error "Vao Tools > Board, chon ESP32S3 Dev Module"
 #endif
 constexpr uint8_t PIN_DS18B20 = 5;
 constexpr uint8_t PIN_FLOW = 6;
-constexpr uint8_t PIN_TDS_POWER = 7;
 constexpr uint8_t PIN_SDA = 8;
 constexpr uint8_t PIN_SCL = 9;
 constexpr uint8_t PIN_TRIG = 12;
 constexpr uint8_t PIN_ECHO = 13;
 
-constexpr uint8_t ADS_ADDR = 0x48;
-constexpr uint8_t ADS_CH_PH = 0;
-constexpr uint8_t ADS_CH_TURB = 1;
-constexpr uint8_t ADS_CH_TDS = 2;
+constexpr uint8_t ADS_ADDRESS = 0x48;
+constexpr uint8_t ADS_PH = 0;
+constexpr uint8_t ADS_TDS = 1;
+constexpr uint8_t ADS_TURBIDITY = 2;
 
-// ===================== HIEU CHUAN MAC DINH =====================
-// SEN0161: pH = 3.5 x V, axit thi dien ap THAP hon (nguoc voi PH-4502C).
-// pH 6.86 ~ 1960 mV, pH 4.01 ~ 1146 mV. Go lenh ph686 / ph401 de thay bang so do that.
+// ===================== HIEU CHUAN =====================
+// Po qua cau phan ap 10k + 20k: 1.5. Noi thang: 1.0 (chi khi chac chan Po khong qua 3.3V)
+constexpr float PH_DIVIDER = 1.5f;
+// Dien ap doc duoc khi nhung vao tung goi chuan. Xem cot mV tren Serial Monitor roi sua lai.
 constexpr float PH_NEUTRAL_VALUE = 6.86f;
+constexpr float PH_NEUTRAL_MV = 2500.0f;
 constexpr float PH_ACID_VALUE = 4.01f;
-constexpr float DEFAULT_PH_NEUTRAL_MV = 1960.0f;
-constexpr float DEFAULT_PH_ACID_MV = 1146.0f;
+constexpr float PH_ACID_MV = 3015.0f;
 
-// Do duc: cam bien quang kieu may giat, dien ap giam khi nuoc duc hon.
-// Uoc luong tuyen tinh: 0 NTU o nuoc trong, ~1765 NTU moi volt giam (theo duong cong DFRobot SEN0189).
-// Day la chi so tuong doi, dung de so sanh cac mau voi nhau.
-constexpr float TURB_DIVIDER = 1.5f;  // cau phan ap 10k + 20k
-constexpr float DEFAULT_TURB_CLEAR_MV = 4200.0f;
-constexpr float TURB_NTU_PER_V = 1765.0f;
-constexpr float TURB_MAX_NTU = 3000.0f;
+// Cam bien do duc (kieu SEN0189) luon noi qua cau phan ap 10k + 20k
+constexpr float TURBIDITY_DIVIDER = 1.5f;
+// So mV khi nhung vao nuoc trong. Xem cot "Duc" tren Serial Monitor roi sua lai.
+constexpr float TURBIDITY_CLEAR_MV = 4200.0f;
 
-constexpr float DEFAULT_TDS_K = 1.0f;
+// Chinh de TDS khop voi but do hoac dung dich chuan: so dung / so dang hien
+constexpr float TDS_FACTOR = 1.0f;
 
 // YF-S401: tan so (Hz) = 98 x luu luong (L/phut), tuc 5880 xung moi lit
 constexpr float FLOW_HZ_PER_LPM = 98.0f;
 
-// Nguong chi dung cho dong trang thai tren LCD, trung voi mac dinh cua website.
+// Nguong chi dung cho dong trang thai tren LCD. Website tu dung nguong cua no.
 constexpr float PH_MIN = 6.5f;
 constexpr float PH_MAX = 8.5f;
+constexpr float TURBIDITY_MAX = 2.0f;
 constexpr float TDS_MAX = 1000.0f;
-constexpr float TURB_MAX = 2.0f;
 
 constexpr uint32_t MEASURE_MS = 1000;
 constexpr uint32_t SEND_MS = 5000;
 
 // ===================== SO DO =====================
-// NAN nghia la cam bien khong doc duoc (gui len web la null)
+// NAN nghia la cam bien khong doc duoc
 struct Reading {
   float tempC = NAN;
   float ph = NAN;
   float tdsPpm = NAN;
   float turbidityNtu = NAN;
   float distanceCm = NAN;
-  float flowLpm = NAN;
+  float flowLpm = 0;
   float totalL = 0;
 };
 
-struct Calibration {
-  float phNeutralMv;
-  float phAcidMv;
-  float turbClearMv;
-  float tdsK;
+// mV cua 3 cam bien analog, da tinh nguoc qua cau phan ap. NAN khi khong doc duoc ADS.
+struct Analog {
+  float phMv;
+  float tdsMv;
+  float turbidityMv;
 };
 
 enum class Link : uint8_t { NO_WIFI, WAITING, OK, FAILED };
@@ -132,14 +112,6 @@ enum class Link : uint8_t { NO_WIFI, WAITING, OK, FAILED };
 OneWire oneWire(PIN_DS18B20);
 DallasTemperature ds18b20(&oneWire);
 LiquidCrystal_I2C* lcd = nullptr;
-Preferences prefs;
-Calibration cal;
-bool adsPresent = false;
-
-// So mV moi nhat, de lenh hieu chuan dung
-float lastPhMv = NAN;
-float lastTurbSensorMv = NAN;  // da nhan lai cau phan ap, la dien ap that cua cam bien
-float lastTdsRawPpm = NAN;     // TDS chua nhan he so tdsK
 
 portMUX_TYPE flowMux = portMUX_INITIALIZER_UNLOCKED;
 volatile uint32_t flowPulses = 0;
@@ -154,170 +126,90 @@ void IRAM_ATTR onFlowPulse() {
   portEXIT_CRITICAL_ISR(&flowMux);
 }
 
-void sortFloats(float* a, int n) {
-  for (int i = 1; i < n; i++) {
-    float key = a[i];
-    int j = i;
+// ===================== DOC CAM BIEN =====================
+template <typename T, size_t N>
+void sortArray(T (&a)[N]) {
+  for (size_t i = 1; i < N; i++) {
+    T key = a[i];
+    size_t j = i;
     for (; j > 0 && a[j - 1] > key; j--) a[j] = a[j - 1];
     a[j] = key;
   }
 }
 
-// ===================== HIEU CHUAN =====================
-void loadCalibration() {
-  prefs.begin("tramnuoc", true);
-  cal.phNeutralMv = prefs.getFloat("phN", DEFAULT_PH_NEUTRAL_MV);
-  cal.phAcidMv = prefs.getFloat("phA", DEFAULT_PH_ACID_MV);
-  cal.turbClearMv = prefs.getFloat("turb", DEFAULT_TURB_CLEAR_MV);
-  cal.tdsK = prefs.getFloat("tdsK", DEFAULT_TDS_K);
-  prefs.end();
+bool adsWrite(uint8_t reg, uint16_t value) {
+  Wire.beginTransmission(ADS_ADDRESS);
+  Wire.write(reg);
+  Wire.write(value >> 8);
+  Wire.write(value & 0xFF);
+  return Wire.endTransmission() == 0;
 }
 
-void saveCalibration() {
-  prefs.begin("tramnuoc", false);
-  prefs.putFloat("phN", cal.phNeutralMv);
-  prefs.putFloat("phA", cal.phAcidMv);
-  prefs.putFloat("turb", cal.turbClearMv);
-  prefs.putFloat("tdsK", cal.tdsK);
-  prefs.end();
+bool adsRead(uint8_t reg, uint16_t& value) {
+  Wire.beginTransmission(ADS_ADDRESS);
+  Wire.write(reg);
+  if (Wire.endTransmission() != 0 || Wire.requestFrom(ADS_ADDRESS, (uint8_t)2) != 2) return false;
+  value = Wire.read() << 8;
+  value |= Wire.read();
+  return true;
 }
 
-void printCalibration() {
-  Serial.printf("[CAL] pH 6.86 = %.0f mV | pH 4.01 = %.0f mV | do nhay %.1f mV/pH (ly tuong ~286)\n",
-                cal.phNeutralMv, cal.phAcidMv, (cal.phNeutralMv - cal.phAcidMv) / (PH_NEUTRAL_VALUE - PH_ACID_VALUE));
-  Serial.printf("[CAL] Do duc nuoc trong = %.0f mV | TDS he so K = %.3f\n", cal.turbClearMv, cal.tdsK);
-}
-
-void runCommand(const char* cmd) {
-  if (strcmp(cmd, "ph686") == 0 || strcmp(cmd, "ph401") == 0) {
-    if (isnan(lastPhMv)) {
-      Serial.println("[CAL] Chua doc duoc pH, kiem tra ADS1115 va day A0");
-      return;
-    }
-    const bool neutral = cmd[2] == '6';
-    const float other = neutral ? cal.phAcidMv : cal.phNeutralMv;
-    // 2.85 don vi pH phai cach nhau ~800 mV. Qua gan la nham dung dich hoac dau do hong.
-    if (fabsf(lastPhMv - other) < 300) {
-      Serial.printf("[CAL] LOI: %.0f mV qua gan diem con lai (%.0f mV). Kiem tra dung dich. Khong luu.\n", lastPhMv,
-                    other);
-      return;
-    }
-    (neutral ? cal.phNeutralMv : cal.phAcidMv) = lastPhMv;
-    saveCalibration();
-    Serial.printf("[CAL] Da luu pH %s = %.0f mV\n", neutral ? "6.86" : "4.01", lastPhMv);
-    printCalibration();
-  } else if (strcmp(cmd, "duc0") == 0) {
-    if (isnan(lastTurbSensorMv) || lastTurbSensorMv < 2500) {
-      Serial.println("[CAL] LOI: dien ap do duc qua thap cho nuoc trong. Kiem tra day va cau phan ap.");
-      return;
-    }
-    cal.turbClearMv = lastTurbSensorMv;
-    saveCalibration();
-    Serial.printf("[CAL] Da luu nuoc trong = %.0f mV\n", cal.turbClearMv);
-  } else if (strncmp(cmd, "tds ", 4) == 0) {
-    const float standard = atof(cmd + 4);
-    if (standard <= 0 || isnan(lastTdsRawPpm) || lastTdsRawPpm < 10) {
-      Serial.println("[CAL] Cu phap: tds 707 (dau do dang ngam dung dich chuan)");
-      return;
-    }
-    const float k = standard / lastTdsRawPpm;
-    if (k < 0.5f || k > 2.0f) {
-      Serial.printf("[CAL] LOI: he so %.3f bat thuong. Kiem tra dung dich / dau do. Khong luu.\n", k);
-      return;
-    }
-    cal.tdsK = k;
-    saveCalibration();
-    Serial.printf("[CAL] Da luu TDS K = %.3f\n", k);
-  } else if (strcmp(cmd, "show") == 0) {
-    printCalibration();
-  } else if (strcmp(cmd, "reset") == 0) {
-    cal = {DEFAULT_PH_NEUTRAL_MV, DEFAULT_PH_ACID_MV, DEFAULT_TURB_CLEAR_MV, DEFAULT_TDS_K};
-    saveCalibration();
-    Serial.println("[CAL] Da ve mac dinh");
-  } else {
-    Serial.println("Lenh: ph686 | ph401 | duc0 | tds <ppm> | show | reset");
+// Do mot lan o thang +-4,096V. ADS1015 can ket qua ve ben trai nen dung chung cong thuc voi ADS1115.
+float adsMilliVolts(uint8_t channel) {
+  // Bat dau do | chan so voi GND | +-4,096V | do mot lan | toc do cao nhat | tat bo so sanh
+  const uint16_t config = 0x8000 | (0x4 + channel) << 12 | 0x0200 | 0x0100 | 0x00E0 | 0x0003;
+  if (!adsWrite(1, config)) return NAN;
+  uint16_t value = 0;
+  for (int tries = 0; tries < 10; tries++) {
+    delay(1);
+    if (!adsRead(1, value)) return NAN;
+    if (value & 0x8000) return adsRead(0, value) ? (int16_t)value * 0.125f : NAN;
   }
+  return NAN;
 }
 
-// Doc lenh tung ky tu de khong chan loop()
-void handleSerial() {
-  static char buf[24];
-  static uint8_t len = 0;
-  while (Serial.available()) {
-    const char c = Serial.read();
-    if (c == '\r') continue;
-    if (c != '\n') {
-      if (len < sizeof(buf) - 1) buf[len++] = c;
-      continue;
-    }
-    buf[len] = '\0';
-    len = 0;
-    if (buf[0]) runCommand(buf);
-  }
-}
-
-// ===================== ADS1115 =====================
-// Mot lan do kieu single-shot, PGA +-4.096 V (1 bit = 0.125 mV), 128 mau/giay. NAN neu loi I2C.
-float adsReadOnce(uint8_t channel) {
-  const uint16_t config = 0x8000                   // bat dau do
-                          | ((0x4 + channel) << 12)  // AINx so voi GND
-                          | 0x0200                   // +-4.096 V
-                          | 0x0100                   // single-shot
-                          | 0x0080                   // 128 SPS
-                          | 0x0003;                  // tat bo so sanh
-  Wire.beginTransmission(ADS_ADDR);
-  Wire.write(0x01);
-  Wire.write(config >> 8);
-  Wire.write(config & 0xFF);
-  if (Wire.endTransmission() != 0) return NAN;
-  delay(9);  // 128 SPS mat ~7.8 ms
-  Wire.beginTransmission(ADS_ADDR);
-  Wire.write(0x00);
-  if (Wire.endTransmission() != 0) return NAN;
-  if (Wire.requestFrom(ADS_ADDR, (uint8_t)2) != 2) return NAN;
-  const int16_t raw = (int16_t)((Wire.read() << 8) | Wire.read());
-  return raw * 0.125f;
-}
-
-// 9 lan do, bo 2 so lon nhat va 2 so nho nhat, trung binh phan con lai. Mat ~0.1 giay.
-float adsReadMilliVolts(uint8_t channel) {
-  if (!adsPresent) return NAN;
-  float s[9];
-  int n = 0;
-  for (int i = 0; i < 9; i++) {
-    const float v = adsReadOnce(channel);
-    if (!isnan(v)) s[n++] = v;
-  }
-  if (n < 5) return NAN;
-  sortFloats(s, n);
-  const int cut = n / 4;
+// Bo cac mau lech, trung binh 9 mau o giua
+float middleAverage(float (&samples)[21]) {
+  sortArray(samples);
   float sum = 0;
-  for (int i = cut; i < n - cut; i++) sum += s[i];
-  return sum / (n - 2 * cut);
+  for (int i = 6; i < 15; i++) sum += samples[i];
+  return sum / 9;
 }
 
-// ===================== DOI RA DON VI =====================
+// Lay 21 mau xen ke cho ca 3 cam bien analog. Mat khoang 0,2 giay.
+Analog readAnalog() {
+  float ph[21], tds[21], turbidity[21];
+  for (int i = 0; i < 21; i++) {
+    ph[i] = adsMilliVolts(ADS_PH);
+    tds[i] = adsMilliVolts(ADS_TDS);
+    turbidity[i] = adsMilliVolts(ADS_TURBIDITY);
+    if (isnan(ph[i]) || isnan(tds[i]) || isnan(turbidity[i])) return {NAN, NAN, NAN};
+  }
+  return {middleAverage(ph) * PH_DIVIDER, middleAverage(tds), middleAverage(turbidity) * TURBIDITY_DIVIDER};
+}
+
 float phFromMilliVolts(float mv) {
-  if (isnan(mv) || mv < 100) return NAN;  // gan 0V: dut day hoac mat nguon
-  if (mv > 3250) return NAN;              // cham tran 3.3V cua ADS1115, pH > ~11.5
-  const float slope = (PH_NEUTRAL_VALUE - PH_ACID_VALUE) / (cal.phNeutralMv - cal.phAcidMv);
-  const float ph = PH_NEUTRAL_VALUE + slope * (mv - cal.phNeutralMv);
+  if (isnan(mv) || mv < 100) return NAN;  // gan 0V: dut day hoac module mat nguon
+  const float slope = (PH_ACID_VALUE - PH_NEUTRAL_VALUE) / (PH_ACID_MV - PH_NEUTRAL_MV);
+  const float ph = PH_NEUTRAL_VALUE + slope * (mv - PH_NEUTRAL_MV);
   return ph >= 0 && ph <= 14 ? ph : NAN;
 }
 
-float turbidityFromSensorMv(float mv) {
-  if (isnan(mv) || mv < 100) return NAN;
-  const float ntu = (cal.turbClearMv - mv) / 1000.0f * TURB_NTU_PER_V;
-  return constrain(ntu, 0.0f, TURB_MAX_NTU);
+// Cong thuc cua TDS Meter V1.0, bu nhiet do ve 25 do C
+float tdsFromMilliVolts(float mv, float tempC) {
+  const float t = isnan(tempC) ? 25.0f : tempC;
+  const float v = mv / 1000 / (1 + 0.02f * (t - 25));
+  return (133.42f * v * v * v - 255.86f * v * v + 857.39f * v) * 0.5f * TDS_FACTOR;
 }
 
-// Cong thuc DFRobot cho TDS Meter V1.0, co bu nhiet ve 25 do C. Chua nhan he so K.
-float tdsRawFromMilliVolts(float mv, float tempC) {
-  if (isnan(mv)) return NAN;
-  const float t = isnan(tempC) ? 25.0f : tempC;
-  const float v = mv / 1000.0f / (1.0f + 0.02f * (t - 25.0f));
-  const float tds = (133.42f * v * v * v - 255.86f * v * v + 857.39f * v) * 0.5f;
-  return tds > 0 ? tds : 0;
+// Duong cong cua SEN0189: nuoc trong khoang 4,2V, cang duc dien ap cang thap.
+// Do phan giai thap: lech 10 mV da la vai chuc NTU, chi nen xem la uoc luong.
+float turbidityFromMilliVolts(float mv) {
+  if (isnan(mv) || mv < 100) return NAN;  // gan 0V: dut day hoac mat nguon
+  const float v = mv / TURBIDITY_CLEAR_MV * 4.2f;
+  if (v >= 4.2f) return 0;
+  if (v <= 2.5f) return 3000;
+  return constrain(-1120.4f * v * v + 5742.3f * v - 4352.9f, 0.0f, 3000.0f);
 }
 
 // Doc ket qua da yeu cau o lan do truoc, roi yeu cau lan moi. DS18B20 can 0,75 giay de do.
@@ -343,7 +235,7 @@ float readDistance() {
     if (d[i] < 1000) valid++;
     delay(40);  // cho tieng vong cu tat han
   }
-  sortFloats(d, 3);
+  sortArray(d);
   return valid >= 2 ? d[1] : NAN;
 }
 
@@ -354,6 +246,7 @@ bool i2cPresent(uint8_t address) {
 }
 
 void setupLcd() {
+  Wire.begin(PIN_SDA, PIN_SCL);
   uint8_t address = 0;
   // PCF8574 o 0x20-0x27, PCF8574A o 0x38-0x3F. Thu hai dia chi hay gap truoc.
   if (i2cPresent(0x27)) address = 0x27;
@@ -380,21 +273,22 @@ void printLine(uint8_t row, const char* text) {
   lcd->print(line);
 }
 
-// "26.5", "LOI" khi cam bien khong doc duoc, "--" khi da tat cam bien
-const char* valueText(char (&buf)[12], float v, int digits, bool enabled = true) {
-  if (!enabled) strcpy(buf, "--");
-  else if (isnan(v)) strcpy(buf, "LOI");
+// "26.5", hoac "LOI" khi cam bien khong doc duoc
+const char* valueText(char (&buf)[12], float v, int digits) {
+  if (isnan(v)) strcpy(buf, "LOI");
   else snprintf(buf, sizeof(buf), "%.*f", digits, v);
   return buf;
 }
 
 const char* statusText(const Reading& r) {
-  if (isnan(r.tempC) || isnan(r.ph)) return "LOI CAM BIEN";
+  if (isnan(r.tempC) || isnan(r.ph) || isnan(r.tdsPpm) || isnan(r.turbidityNtu) || isnan(r.distanceCm)) {
+    return "LOI CAM BIEN";
+  }
   if (r.ph < PH_MIN) return "HOI AXIT";
   if (r.ph > PH_MAX) return "HOI KIEM";
-  if (r.turbidityNtu > TURB_MAX) return "NUOC DUC";
+  if (r.turbidityNtu > TURBIDITY_MAX) return "NUOC DUC";
   if (r.tdsPpm > TDS_MAX) return "TDS CAO";
-  return "NUOC TOT";
+  return "AN TOAN";
 }
 
 const char* linkText() {
@@ -407,14 +301,12 @@ const char* linkText() {
 }
 
 void showOnLcd(const Reading& r) {
-  char line[40], a[12], b[12];
+  char line[32], a[12], b[12];
   snprintf(line, sizeof(line), "T:%sC pH:%s", valueText(a, r.tempC, 1), valueText(b, r.ph, 2));
   printLine(0, line);
-  const int turbDigits = r.turbidityNtu >= 100 ? 0 : 1;
-  snprintf(line, sizeof(line), "TDS:%sppm Duc:%s", valueText(a, r.tdsPpm, 0), valueText(b, r.turbidityNtu, turbDigits));
+  snprintf(line, sizeof(line), "TDS:%s Duc:%s", valueText(a, r.tdsPpm, 0), valueText(b, r.turbidityNtu, 0));
   printLine(1, line);
-  snprintf(line, sizeof(line), "Q:%sL/m KC:%scm", valueText(a, r.flowLpm, 2, USE_FLOW),
-           valueText(b, r.distanceCm, 1, USE_HCSR04));
+  snprintf(line, sizeof(line), "F:%.2f Cach:%scm", r.flowLpm, valueText(a, r.distanceCm, 1));
   printLine(2, line);
   snprintf(line, sizeof(line), "%-13s%7s", statusText(r), linkText());
   printLine(3, line);
@@ -487,34 +379,20 @@ void sendTask(void*) {
 
 // ===================== CHUONG TRINH CHINH =====================
 void setup() {
-  // TDS tat nguon ngay tu dau, pH do truoc
-  pinMode(PIN_TDS_POWER, OUTPUT);
-  digitalWrite(PIN_TDS_POWER, TDS_POWER_FROM_GPIO ? LOW : HIGH);
-
   Serial.begin(115200);
   delay(500);
   Serial.println("\n=== TRAM QUAN TRAC NUOC ===");
 
-  loadCalibration();
-  printCalibration();
-
-  Wire.begin(PIN_SDA, PIN_SCL);
   setupLcd();
   printLine(0, "TRAM QUAN TRAC NUOC");
   printLine(1, "Dang khoi dong...");
 
-  adsPresent = i2cPresent(ADS_ADDR);
-  Serial.println(adsPresent ? "[ADS] Tim thay ADS1115 tai 0x48"
-                            : "[ADS] KHONG thay ADS1115: kiem tra VDD 3V3, GND, SDA, SCL, ADDR noi GND");
-
-  if (USE_HCSR04) {
-    pinMode(PIN_TRIG, OUTPUT);
-    pinMode(PIN_ECHO, INPUT);
-  }
-  if (USE_FLOW) {
-    pinMode(PIN_FLOW, INPUT_PULLUP);
-    attachInterrupt(digitalPinToInterrupt(PIN_FLOW), onFlowPulse, FALLING);
-  }
+  Serial.println(i2cPresent(ADS_ADDRESS) ? "[ADS] Tim thay o dia chi 0x48"
+                                         : "[ADS] Khong tim thay, kiem tra VDD, SDA, SCL va ADDR noi GND");
+  pinMode(PIN_TRIG, OUTPUT);
+  pinMode(PIN_ECHO, INPUT);
+  pinMode(PIN_FLOW, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_FLOW), onFlowPulse, FALLING);
 
   ds18b20.begin();
   ds18b20.setWaitForConversion(false);
@@ -529,18 +407,12 @@ void setup() {
   } else {
     Serial.println("[WiFi] Chua dien WIFI_SSID o dau file, chi do va hien LCD");
   }
-  Serial.println("Lenh hieu chuan: ph686 | ph401 | duc0 | tds <ppm> | show | reset");
 }
 
 void loop() {
   static uint32_t lastMs = millis();
   static double totalL = 0;
   static bool senderStarted = false;
-  // pH va TDS do xen ke: giay chan TDS tat de do pH, giay le bat TDS de do TDS.
-  static bool tdsOn = false;
-  static float ph = NAN, tdsPpm = NAN;
-
-  handleSerial();
 
   const uint32_t now = millis();
   if (now - lastMs < MEASURE_MS) {
@@ -550,38 +422,21 @@ void loop() {
   const float seconds = (now - lastMs) / 1000.0f;
   lastMs = now;
 
+  portENTER_CRITICAL(&flowMux);
+  const uint32_t pulses = flowPulses;
+  flowPulses = 0;
+  portEXIT_CRITICAL(&flowMux);
+
   Reading r;
-  if (USE_FLOW) {
-    portENTER_CRITICAL(&flowMux);
-    const uint32_t pulses = flowPulses;
-    flowPulses = 0;
-    portEXIT_CRITICAL(&flowMux);
-    r.flowLpm = pulses / seconds / FLOW_HZ_PER_LPM;
-    totalL += pulses / (FLOW_HZ_PER_LPM * 60.0);
-  }
+  r.flowLpm = pulses / seconds / FLOW_HZ_PER_LPM;
+  totalL += pulses / (FLOW_HZ_PER_LPM * 60.0);
   r.totalL = totalL;
   r.tempC = readTemperature();
-  if (USE_HCSR04) r.distanceCm = readDistance();
-
-  if (!TDS_POWER_FROM_GPIO || !tdsOn) {
-    lastPhMv = adsReadMilliVolts(ADS_CH_PH);
-    ph = phFromMilliVolts(lastPhMv);
-  }
-  if (!TDS_POWER_FROM_GPIO || tdsOn) {
-    const float mv = adsReadMilliVolts(ADS_CH_TDS);
-    lastTdsRawPpm = tdsRawFromMilliVolts(mv, r.tempC);
-    tdsPpm = isnan(lastTdsRawPpm) ? NAN : lastTdsRawPpm * cal.tdsK;
-  }
-  if (TDS_POWER_FROM_GPIO) {
-    tdsOn = !tdsOn;
-    digitalWrite(PIN_TDS_POWER, tdsOn ? HIGH : LOW);
-  }
-  const float turbMv = adsReadMilliVolts(ADS_CH_TURB);
-  lastTurbSensorMv = isnan(turbMv) ? NAN : turbMv * TURB_DIVIDER;
-
-  r.ph = ph;
-  r.tdsPpm = tdsPpm;
-  r.turbidityNtu = turbidityFromSensorMv(lastTurbSensorMv);
+  r.distanceCm = readDistance();
+  const Analog mv = readAnalog();
+  r.ph = phFromMilliVolts(mv.phMv);
+  r.tdsPpm = tdsFromMilliVolts(mv.tdsMv, r.tempC);
+  r.turbidityNtu = turbidityFromMilliVolts(mv.turbidityMv);
 
   xSemaphoreTake(latestMutex, portMAX_DELAY);
   latest = r;
@@ -594,8 +449,8 @@ void loop() {
   }
 
   showOnLcd(r);
-  Serial.printf("T:%.1f C | pH:%.2f (%.0f mV) | TDS:%.0f ppm | Duc:%.1f NTU (%.0f mV) | Cach:%.1f cm | "
-                "Flow:%.2f L/min | Tong:%.2f L | %s\n",
-                r.tempC, r.ph, lastPhMv, r.tdsPpm, r.turbidityNtu, lastTurbSensorMv, r.distanceCm, r.flowLpm,
-                r.totalL, linkText());
+  Serial.printf("T:%.1f C | pH:%.2f (%.0f mV) | TDS:%.0f ppm (%.0f mV) | Duc:%.0f NTU (%.0f mV)", r.tempC, r.ph,
+                mv.phMv, r.tdsPpm, mv.tdsMv, r.turbidityNtu, mv.turbidityMv);
+  Serial.printf(" | Cach:%.1f cm | Xung:%lu | Flow:%.2f L/min | Tong:%.2f L | %s\n", r.distanceCm,
+                (unsigned long)pulses, r.flowLpm, r.totalL, linkText());
 }
