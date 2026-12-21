@@ -15,7 +15,7 @@
  *   HC-SR04 ECHO         GPIO 13
  *
  * Mach GY-ADS1115 / ADS1015: VDD noi 3V3, ADDR noi GND (dia chi 0x48), ALRT de trong
- *   A0  pH, chan Po
+ *   A0  pH, chan Po (PH-4502C) hoac chan A (DFRobot SEN0161, xem PH_SENSOR_SEN0161)
  *   A1  TDS, chan A
  *   A2  Do duc, chan OUT
  *
@@ -62,11 +62,21 @@ constexpr uint8_t ADS_TURBIDITY = 2;
 // ===================== HIEU CHUAN =====================
 // Po qua cau phan ap 10k + 20k: 1.5. Noi thang: 1.0 (chi khi chac chan Po khong qua 3.3V)
 constexpr float PH_DIVIDER = 1.5f;
+// Loai cam bien pH. Mac dinh PH-4502C (axit thi dien ap CAO hon).
+// Dung DFRobot SEN0161 thi bo dau // o dong duoi: SEN0161 nguoc chieu (axit thi dien ap THAP hon,
+// pH = 3.5 x V). De sai loai thi pH se ra gan 14 hoac gan 0.
+// #define PH_SENSOR_SEN0161
+
 // Dien ap doc duoc khi nhung vao tung goi chuan. Xem cot mV tren Serial Monitor roi sua lai.
 constexpr float PH_NEUTRAL_VALUE = 6.86f;
-constexpr float PH_NEUTRAL_MV = 2500.0f;
 constexpr float PH_ACID_VALUE = 4.01f;
+#ifdef PH_SENSOR_SEN0161
+constexpr float PH_NEUTRAL_MV = 1960.0f;  // 6.86 / 3.5 V
+constexpr float PH_ACID_MV = 1146.0f;     // 4.01 / 3.5 V
+#else
+constexpr float PH_NEUTRAL_MV = 2500.0f;
 constexpr float PH_ACID_MV = 3015.0f;
+#endif
 
 // Cam bien do duc (kieu SEN0189) luon noi qua cau phan ap 10k + 20k
 constexpr float TURBIDITY_DIVIDER = 1.5f;
