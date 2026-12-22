@@ -1,30 +1,31 @@
 /*
- * TRAM QUAN TRAC NUOC
+ * TRAM QUAN TRAC NUOC - file code chinh, chi can file nay la chay
  * 6 cam bien: nhiet do (DS18B20), pH, TDS, do duc, khoang cach (HC-SR04), luu luong (YF-S401)
  * Man hinh LCD 2004 I2C, gui so do len website moi 5 giay.
  *
  * Thu vien (Arduino Library Manager): OneWire, DallasTemperature, LiquidCrystal I2C
+ * Tools > Board: ESP32S3 Dev Module. USB CDC On Boot: Enabled neu cam cong USB cua ESP32-S3.
  *
- * SO DO CHAN (ESP32-S3 DevKitC-1 v1.4, theo tai lieu du an)
+ * SO DO CHAN (ESP32-S3 DevKitC-1, giong SO_DO_CHAN_MINH.md va tests/TEST_TUNG_CAM_BIEN)
  *
- *   DS18B20, DATA        GPIO 5
- *   Luu luong, day vang  GPIO 6
+ *   DS18B20, DATA        GPIO 16   tro 4.7k giua DATA va 3V3
+ *   Luu luong, day vang  GPIO 17   qua cau phan ap 10k + 20k
  *   SDA (LCD + ADS1115)  GPIO 8
  *   SCL (LCD + ADS1115)  GPIO 9
- *   HC-SR04 TRIG         GPIO 12
- *   HC-SR04 ECHO         GPIO 13
+ *   HC-SR04 TRIG         GPIO 14
+ *   HC-SR04 ECHO         GPIO 5    qua cau phan ap 10k + 20k
  *
  * Mach GY-ADS1115 / ADS1015: VDD noi 3V3, ADDR noi GND (dia chi 0x48), ALRT de trong
- *   A0  pH, chan Po
- *   A1  TDS, chan A
- *   A2  Do duc, chan OUT
+ *   A0  TDS, chan A                      cap 3V3, noi thang
+ *   A1  Do duc (LGZD), chan A            cap 3V3, noi thang
+ *   A2  pH (DFRobot SEN0161), chan A/Po  cap 5V, noi thang (nuoc pH > 9 co the vuot 3.3V)
  *
- * HC-SR04 chua co trong tai lieu nen dung 12 va 13 (10 va 11 da danh cho relay).
+ * DIEN AP: chan ESP32 va chan A0-A3 cua ADS chi chiu 3.3V. Cap 5V cho cam bien do duc thi BAT BUOC
+ * them cau phan ap 10k (noi tiep) + 20k (xuong GND) va doi TURBIDITY_DIVIDER thanh 1.5.
+ * Tat ca GND noi chung.
  *
- * DIEN AP: chan ESP32 va chan A0-A3 cua ADS chi chiu 3.3V. ECHO, day vang cam bien luu luong,
- * chan Po cua pH va chan OUT cua cam bien do duc co the ra toi 5V, phai qua cau phan ap
- * 10k (noi tiep) + 20k (xuong GND). TDS cap nguon 3V3, noi thang tin hieu.
- * DS18B20 can dien tro 4.7k noi giua DATA va 3V3.
+ * AI: cay quyet dinh o muc PHAN LOAI NUOC ben duoi, chia nuoc thanh UONG DUOC / SINH HOAT /
+ * TUOI TIEU / O NHIEM tu pH, TDS, do duc. Ket qua hien o dong 4 LCD.
  */
 
 #include <DallasTemperature.h>
@@ -47,37 +48,58 @@
 #if !CONFIG_IDF_TARGET_ESP32S3
 #error "Vao Tools > Board, chon ESP32S3 Dev Module"
 #endif
-constexpr uint8_t PIN_DS18B20 = 5;
-constexpr uint8_t PIN_FLOW = 6;
+constexpr uint8_t PIN_DS18B20 = 16;
+constexpr uint8_t PIN_FLOW = 17;
 constexpr uint8_t PIN_SDA = 8;
 constexpr uint8_t PIN_SCL = 9;
-constexpr uint8_t PIN_TRIG = 12;
-constexpr uint8_t PIN_ECHO = 13;
+constexpr uint8_t PIN_TRIG = 14;
+constexpr uint8_t PIN_ECHO = 5;
 
 constexpr uint8_t ADS_ADDRESS = 0x48;
-constexpr uint8_t ADS_PH = 0;
-constexpr uint8_t ADS_TDS = 1;
-constexpr uint8_t ADS_TURBIDITY = 2;
+constexpr uint8_t ADS_TDS = 0;
+constexpr uint8_t ADS_TURBIDITY = 1;
+constexpr uint8_t ADS_PH = 2;
 
 // ===================== HIEU CHUAN =====================
-// Po qua cau phan ap 10k + 20k: 1.5. Noi thang: 1.0 (chi khi chac chan Po khong qua 3.3V)
-constexpr float PH_DIVIDER = 1.5f;
+// Noi thang: 1.0 (SEN0161). Qua cau phan ap 10k + 20k: 1.5 (bat buoc voi PH-4502C)
+constexpr float PH_DIVIDER = 1.0f;
+// Loai cam bien pH. Mac dinh DFRobot SEN0161 (axit thi dien ap THAP hon, pH = 3.5 x V).
+// Dung PH-4502C thi them // vao dau dong duoi: PH-4502C nguoc chieu (axit thi dien ap CAO hon).
+// De sai loai thi pH se sai han.
+#define PH_SENSOR_SEN0161
+
 // Dien ap doc duoc khi nhung vao tung goi chuan. Xem cot mV tren Serial Monitor roi sua lai.
 constexpr float PH_NEUTRAL_VALUE = 6.86f;
-constexpr float PH_NEUTRAL_MV = 2500.0f;
 constexpr float PH_ACID_VALUE = 4.01f;
+#ifdef PH_SENSOR_SEN0161
+constexpr float PH_NEUTRAL_MV = 1960.0f;  // 6.86 / 3.5 V
+constexpr float PH_ACID_MV = 1146.0f;     // 4.01 / 3.5 V
+#else
+constexpr float PH_NEUTRAL_MV = 2500.0f;
 constexpr float PH_ACID_MV = 3015.0f;
+#endif
 
-// Cam bien do duc (kieu SEN0189) luon noi qua cau phan ap 10k + 20k
-constexpr float TURBIDITY_DIVIDER = 1.5f;
+// Cap 3V3, noi thang: 1.0. Cap 5V qua cau phan ap 10k + 20k: 1.5
+constexpr float TURBIDITY_DIVIDER = 1.0f;
 // So mV khi nhung vao nuoc trong. Xem cot "Duc" tren Serial Monitor roi sua lai.
-constexpr float TURBIDITY_CLEAR_MV = 4200.0f;
+// 2500 la muc tam khi cap 3V3, cap 5V thi khoang 4200.
+constexpr float TURBIDITY_CLEAR_MV = 2500.0f;
 
 // Chinh de TDS khop voi but do hoac dung dich chuan: so dung / so dang hien
 constexpr float TDS_FACTOR = 1.0f;
 
 // YF-S401: tan so (Hz) = 98 x luu luong (L/phut), tuc 5880 xung moi lit
 constexpr float FLOW_HZ_PER_LPM = 98.0f;
+
+// ===================== AI =====================
+// Nhan AI phai giong nhau AI_STABLE_COUNT lan do lien tiep moi doi, de LCD khong nhay nhan.
+constexpr uint8_t AI_STABLE_COUNT = 3;
+// Gui nhan AI (4 loai) len website. Website dung nhan nay de hien Tinh trang nuoc
+// va gui canh bao Telegram. Website phai co migration 20261222_ai_labels.sql.
+// Tam tat: website va database hien tai chua nhan nhan moi, bat len se bi tu choi ca goi so do.
+constexpr bool SEND_AI_LABEL = false;
+// Ten nhan gui len web, theo thu tu WaterClass
+const char* const AI_LABEL_KEY[4] = {"drinkable", "domestic", "irrigation", "polluted"};
 
 constexpr uint32_t MEASURE_MS = 1000;
 constexpr uint32_t SEND_MS = 5000;
@@ -92,6 +114,8 @@ struct Reading {
   float distanceCm = NAN;
   float flowLpm = 0;
   float totalL = 0;
+  int8_t aiClass = -1;  // -1: chua du so do de phan loai
+  float aiConfidence = NAN;
 };
 
 // mV cua 3 cam bien analog, da tinh nguoc qua cau phan ap. NAN khi khong doc duoc ADS.
@@ -196,7 +220,7 @@ float tdsFromMilliVolts(float mv, float tempC) {
   return (133.42f * v * v * v - 255.86f * v * v + 857.39f * v) * 0.5f * TDS_FACTOR;
 }
 
-// Duong cong cua SEN0189: nuoc trong khoang 4,2V, cang duc dien ap cang thap.
+// Duong cong cua SEN0189 (cap 5V, nuoc trong 4,2V), quy doi theo TURBIDITY_CLEAR_MV. Cang duc dien ap cang thap.
 // Do phan giai thap: lech 10 mV da la vai chuc NTU, chi nen xem la uoc luong.
 float turbidityFromMilliVolts(float mv) {
   if (isnan(mv) || mv < 100) return NAN;  // gan 0V: dut day hoac mat nguon
@@ -281,6 +305,91 @@ const char* statusText(const Reading& r) {
   return "DANG DO";
 }
 
+// ===================== PHAN LOAI NUOC (AI) =====================
+// Cay quyet dinh, do sau 4, 13 la, sinh tu dong boi software/ai/train_model.py: KHONG sua tay.
+// Du lieu: Kenya water quality (CC BY 4.0).
+enum WaterClass { WATER_UONG_DUOC = 0, WATER_SINH_HOAT = 1, WATER_TUOI_TIEU = 2, WATER_O_NHIEM = 3 };
+
+static const char* const WATER_CLASS_NAME[4] = {"UONG DUOC", "SINH HOAT", "TUOI TIEU", "O NHIEM"};
+
+// Dau vao: pH, TDS (ppm), do duc (NTU), nhiet do (do C). Tra ve 0-3, confidence la % mau train cung la.
+// Thieu so do nao (NAN) thi nen bo qua phan loai o phia goi ham.
+static inline int water_classify(float ph, float tds, float ntu, float temp, float* confidence) {
+  (void)temp;
+  if (ntu <= 2.0050f) {
+    if (ntu <= 1.0050f) {
+      if (tds <= 303.4500f) {
+        if (ph <= 6.6350f) {
+          *confidence = 100.0f; return 0;  // UONG_DUOC
+        } else {
+          *confidence = 100.0f; return 0;  // UONG_DUOC
+        }
+      } else {
+        if (tds <= 411.9500f) {
+          *confidence = 100.0f; return 1;  // SINH_HOAT
+        } else {
+          *confidence = 100.0f; return 1;  // SINH_HOAT
+        }
+      }
+    } else {
+      *confidence = 100.0f; return 1;  // SINH_HOAT
+    }
+  } else {
+    if (ph <= 8.2850f) {
+      if (tds <= 1999.7000f) {
+        if (ntu <= 49.9350f) {
+          *confidence = 100.0f; return 2;  // TUOI_TIEU
+        } else {
+          *confidence = 100.0f; return 3;  // O_NHIEM
+        }
+      } else {
+        if (tds <= 2015.7500f) {
+          *confidence = 100.0f; return 3;  // O_NHIEM
+        } else {
+          *confidence = 100.0f; return 3;  // O_NHIEM
+        }
+      }
+    } else {
+      if (ph <= 9.0050f) {
+        if (tds <= 1999.9000f) {
+          *confidence = 100.0f; return 2;  // TUOI_TIEU
+        } else {
+          *confidence = 100.0f; return 3;  // O_NHIEM
+        }
+      } else {
+        if (ntu <= 6.7750f) {
+          *confidence = 100.0f; return 3;  // O_NHIEM
+        } else {
+          *confidence = 100.0f; return 3;  // O_NHIEM
+        }
+      }
+    }
+  }
+}
+
+// Phan loai bang AI, chi doi nhan khi nhan moi on dinh AI_STABLE_COUNT lan lien tiep
+void classifyWater(Reading& r) {
+  static int8_t shown = -1, candidate = -1;
+  static uint8_t streak = 0;
+  static float shownConfidence = NAN;
+  if (isnan(r.ph) || isnan(r.tdsPpm) || isnan(r.turbidityNtu)) {
+    shown = candidate = -1;
+    streak = 0;
+    return;
+  }
+  float confidence = 0;
+  const int8_t k = water_classify(r.ph, r.tdsPpm, r.turbidityNtu, r.tempC, &confidence);
+  streak = (k == candidate) ? streak + 1 : 1;
+  candidate = k;
+  if (shown < 0 || (k != shown && streak >= AI_STABLE_COUNT)) {
+    if (shown >= 0) Serial.printf("[AI] Doi nhan: %s -> %s\n", WATER_CLASS_NAME[shown], WATER_CLASS_NAME[k]);
+    shown = k;
+  }
+  if (k == shown) shownConfidence = confidence;
+  r.aiClass = shown;
+  r.aiConfidence = shownConfidence;
+}
+
 const char* linkText() {
   switch (webLink) {
     case Link::OK: return "WEB:OK";
@@ -298,7 +407,8 @@ void showOnLcd(const Reading& r) {
   printLine(1, line);
   snprintf(line, sizeof(line), "F:%.2f Cach:%scm", r.flowLpm, valueText(a, r.distanceCm, 1));
   printLine(2, line);
-  snprintf(line, sizeof(line), "%-13s%7s", statusText(r), linkText());
+  // Dong 4: nhan AI khi du pH, TDS, do duc; neu khong thi bao trang thai cu (vd LOI CAM BIEN)
+  snprintf(line, sizeof(line), "%-13s%7s", r.aiClass >= 0 ? WATER_CLASS_NAME[r.aiClass] : statusText(r), linkText());
   printLine(3, line);
 }
 
@@ -326,7 +436,14 @@ String toJson(const Reading& r) {
   // Chua noi relay: co nuoc chay thi coi nhu bom dang chay.
   json += "\"pump_state\":";
   json += r.flowLpm > 0 ? "true" : "false";
-  json += ",\"relay2_state\":false}";
+  json += ",\"relay2_state\":false";
+  if (SEND_AI_LABEL && r.aiClass >= 0) {
+    json += ",\"ai_label\":\"";
+    json += AI_LABEL_KEY[r.aiClass];
+    json += "\",\"ai_confidence\":";
+    json += String(r.aiConfidence, 1);
+  }
+  json += '}';
   return json;
 }
 
@@ -427,6 +544,7 @@ void loop() {
   r.ph = phFromMilliVolts(mv.phMv);
   r.tdsPpm = tdsFromMilliVolts(mv.tdsMv, r.tempC);
   r.turbidityNtu = turbidityFromMilliVolts(mv.turbidityMv);
+  classifyWater(r);
 
   xSemaphoreTake(latestMutex, portMAX_DELAY);
   latest = r;
@@ -441,6 +559,7 @@ void loop() {
   showOnLcd(r);
   Serial.printf("T:%.1f C | pH:%.2f (%.0f mV) | TDS:%.0f ppm (%.0f mV) | Duc:%.0f NTU (%.0f mV)", r.tempC, r.ph,
                 mv.phMv, r.tdsPpm, mv.tdsMv, r.turbidityNtu, mv.turbidityMv);
-  Serial.printf(" | Cach:%.1f cm | Xung:%lu | Flow:%.2f L/min | Tong:%.2f L | %s\n", r.distanceCm,
-                (unsigned long)pulses, r.flowLpm, r.totalL, linkText());
+  Serial.printf(" | Cach:%.1f cm | Xung:%lu | Flow:%.2f L/min | Tong:%.2f L | AI:%s | %s\n", r.distanceCm,
+                (unsigned long)pulses, r.flowLpm, r.totalL, r.aiClass >= 0 ? WATER_CLASS_NAME[r.aiClass] : "--",
+                linkText());
 }

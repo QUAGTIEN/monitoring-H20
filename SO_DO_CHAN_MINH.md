@@ -1,8 +1,7 @@
-# Sơ đồ chân bản test của Minh (ESP32-S3 DevKitC-1)
+# Sơ đồ chân của Minh (ESP32-S3 DevKitC-1)
 
-Đây là cách nối đang dùng để test phần cứng thật (code test nằm trên nhánh `minh-dev`).
-Nó **khác** với sơ đồ chân của nhóm trong `README.md` (bản mà `tram_nuoc.ino` đang dùng),
-xem bảng so sánh ở cuối. Cần thống nhất một bản trước khi gộp vào `main`.
+Đây là sơ đồ chân dùng chung của dự án. `tram_nuoc.ino` và `tests/TEST_TUNG_CAM_BIEN` đều theo sơ đồ này.
+Hình vẽ: [schematic.png](schematic.png).
 
 ## Nối trực tiếp vào ESP32-S3
 
@@ -29,9 +28,9 @@ Cầu phân áp: tín hiệu cảm biến → điện trở 10k → chân nhận
 **Tất cả GND nối chung** (ESP32, ADS1115, mọi cảm biến, nguồn 5V ngoài nếu có).
 Thiếu GND chung, ADS1115 sẽ đọc ra số âm.
 
-## So sánh với sơ đồ chân của nhóm (`README.md`)
+## Khác gì so với sơ đồ chân cũ
 
-| Thiết bị | Bản của Minh | Bản của nhóm |
+| Thiết bị | Hiện tại (Minh) | Bản cũ |
 |---|---|---|
 | DS18B20 | GPIO 16 | GPIO 5 |
 | Lưu lượng | GPIO 17 | GPIO 6 |
@@ -42,7 +41,7 @@ Thiếu GND chung, ADS1115 sẽ đọc ra số âm.
 
 ## Kiểm tra từng cảm biến
 
-Dùng sketch test `tests/TEST_TUNG_CAM_BIEN` trên nhánh `minh-dev` (cùng sơ đồ chân này), Serial Monitor 115200, chọn "Newline":
+Dùng sketch test `tests/TEST_TUNG_CAM_BIEN` (cùng sơ đồ chân này), Serial Monitor 115200, chọn "Newline":
 
 | Gõ | Test |
 |---|---|
