@@ -28,9 +28,16 @@ Tất cả dây GND nối chung với GND của ESP32-S3.
 
 Cầu phân áp: tín hiệu cảm biến → điện trở 10k → chân nhận (GPIO hoặc A0, A2), và từ chân nhận → điện trở 20k → GND.
 
+## Schematic
+
+![Schematic trạm quan trắc nước](schematic.png)
+
+Hai nhãn vàng cùng tên là cùng một dây, mọi ký hiệu GND nối chung.
+
 ## Các phần của dự án
 
 - `tram_nuoc.ino`: firmware. Điền Wi-Fi và `DEVICE_TOKEN` ở đầu file trước khi nạp, trên GitHub các giá trị này để trống.
 - `dashboard`: website.
 - `supabase`: cấu trúc cơ sở dữ liệu.
-- `Tram_Quan_Trac_Nuoc_AI_ESP32S3.pdf`: tài liệu dự án.
+- `Tram_Quan_Trac_Nuoc_AI_ESP32S3.pdf`: tài liệu dự án: linh kiện, sơ đồ chân, schematic, nguyên lý cảm biến và số liệu tham chiếu.
+- `schematic.png`: schematic độ phân giải cao.
