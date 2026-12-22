@@ -5,9 +5,13 @@ import {
   OFFLINE_AFTER_MS,
   RANGES,
   SEND_INTERVAL_MS,
+  AI_CLASSES,
+  ALERT_RANK,
+  aiClassify,
   classify,
 } from "./config";
-import type { Control, Reading, Sample, StationState } from "./types";
+import { decide } from "./alert-rule";
+import type { AiClass, AlertEvent, Control, Reading, Sample, StationState, WaterLabel } from "./types";
 
 export type Scenario = "normal" | "acid" | "alkaline" | "turbid" | "clog" | "low_water" | "offline";
 type MockState = StationState & { scenario: Scenario };
@@ -19,6 +23,10 @@ let state = EMPTY;
 let timer: ReturnType<typeof setInterval> | undefined;
 /** Số mẫu liên tiếp bị tắc ống hoặc cạn nước. */
 let faultTicks = 0;
+/** Giống ESP32: nhãn AI chỉ đổi khi 3 lần đo liên tiếp cho cùng nhãn mới. */
+const AI_STABLE_COUNT = 3;
+let aiCandidate: AiClass | null = null;
+let aiStreak = 0;
 /** Số mẫu đã cộng vào ô cuối của chuỗi trung bình. */
 const bucketCount = { "24h": 1, "7d": 1 };
 const listeners = new Set<() => void>();
@@ -62,6 +70,25 @@ function seedSeries(key: "24h" | "7d", now: number): Sample[] {
   return points;
 }
 
+function stableAiLabel(sample: Sample, prev: WaterLabel | null): AiClass | null {
+  const k = aiClassify(sample);
+  if (!k) return null;
+  aiStreak = k === aiCandidate ? aiStreak + 1 : 1;
+  aiCandidate = k;
+  const shown = prev && Object.hasOwn(AI_CLASSES, prev) ? (prev as AiClass) : null;
+  return !shown || aiStreak >= AI_STABLE_COUNT ? k : shown;
+}
+
+/** Bắt chước website: ghi một tin cảnh báo khi nhãn xấu đi hoặc trở lại bình thường. */
+function mockAlerts(r: Reading, alerts: AlertEvent[]): AlertEvent[] {
+  if (!Object.hasOwn(AI_CLASSES, r.ai_label)) return alerts;
+  const label = r.ai_label as AiClass;
+  const last = alerts[0];
+  const kind = decide(label, last ? { ...last, created_at: new Date(last.t).toISOString() } : null, r.t);
+  if (!kind) return alerts;
+  return [{ t: r.t, label, prev_label: last?.label ?? null, kind, sent: true }, ...alerts].slice(0, 20);
+}
+
 function seed() {
   const now = Date.now();
   const recent: Reading[] = [];
@@ -69,11 +96,12 @@ function seed() {
   for (let t = now - RANGES["1h"].span; t <= now; t += SEND_INTERVAL_MS) {
     const s = sampleAt(t);
     total += ((s.flow_lpm ?? 0) * SEND_INTERVAL_MS) / 60_000;
+    const label = stableAiLabel(s, recent[recent.length - 1]?.ai_label ?? null);
     recent.push({
       ...s,
       total_l: round(total, 1),
-      ai_label: "safe",
-      ai_confidence: null,
+      ai_label: label ?? "safe",
+      ai_confidence: label ? 100 : null,
       pump_state: true,
       relay2_state: false,
     });
@@ -136,15 +164,19 @@ function measure(now: number, prev: Reading): Reading {
     distance_cm: toward("distance_cm", scenario === "low_water" ? 23 : base.distance_cm, 1, 0.08),
     flow_lpm: !pump ? 0 : scenario === "clog" ? round(Math.random() * 0.1, 2) : normal.flow_lpm,
   };
-  const label = scenario === "clog" && faultTicks > 0 ? "clog" : classify(sample, pump, DEFAULT_SETTINGS);
+  // Giống trạm thật: có đủ pH, TDS, độ đục thì gửi nhãn AI, nếu không website tự phân loại theo ngưỡng.
+  const ai = stableAiLabel(sample, prev.ai_label);
+  const label: WaterLabel =
+    ai ?? (scenario === "clog" && faultTicks > 0 ? "clog" : classify(sample, pump, DEFAULT_SETTINGS));
+  const bad = ai ? AI_CLASSES[ai].rank >= ALERT_RANK : label !== "safe";
 
   return {
     ...sample,
     total_l: round(prev.total_l + ((sample.flow_lpm ?? 0) * SEND_INTERVAL_MS) / 60_000, 1),
     ai_label: label,
-    ai_confidence: null,
+    ai_confidence: ai ? 100 : null,
     pump_state: pump,
-    relay2_state: control.mode === "auto" ? label !== "safe" : control.relay2_target,
+    relay2_state: control.mode === "auto" ? bad : control.relay2_target,
   };
 }
 
@@ -170,6 +202,7 @@ function tick() {
     latest: r,
     recent,
     series: { "1h": recent, "24h": addToBucket("24h", r), "7d": addToBucket("7d", r) },
+    alerts: mockAlerts(r, state.alerts),
   });
 }
 

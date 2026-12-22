@@ -16,6 +16,10 @@
   --critical: #dc3c3d;
   --critical-ink: #b02223;
   --critical-soft: #fde8e8;
+  --good-soft: #e3f6e6;
+  --warn: #d97a00;
+  --warn-ink: #8f4f00;
+  --warn-soft: #fdf0dc;
 }
 
 @theme inline {
@@ -33,6 +37,10 @@
   --color-critical: var(--critical);
   --color-critical-ink: var(--critical-ink);
   --color-critical-soft: var(--critical-soft);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-ink: var(--warn-ink);
+  --color-warn-soft: var(--warn-soft);
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 

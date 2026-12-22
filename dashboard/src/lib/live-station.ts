@@ -1,7 +1,7 @@
 /** Nguồn dữ liệu thật: đọc từ Supabase và nhận cập nhật qua Realtime. */
 import { createClient, type RealtimeChannel, type SupabaseClient } from "@supabase/supabase-js";
 import { EMPTY_STATE, OFFLINE_AFTER_MS, RANGES } from "./config";
-import type { Control, Reading, Sample, StationSettings, StationState } from "./types";
+import type { AlertEvent, Control, Reading, Sample, StationSettings, StationState } from "./types";
 
 type Row<T> = Omit<T, "t"> & { created_at: string };
 type SeriesRow = Omit<Sample, "t"> & { t: string };
@@ -10,6 +10,8 @@ const READING_COLUMNS =
   "created_at,ph,turbidity_ntu,tds_ppm,temp_c,flow_lpm,distance_cm,total_l,ai_label,ai_confidence,pump_state,relay2_state";
 const SETTING_COLUMNS =
   "ph_min,ph_max,turbidity_max,tds_max,flow_min,level_min_pct,distance_empty_cm,distance_full_cm";
+const ALERT_COLUMNS = "created_at,label,prev_label,kind,sent";
+const MAX_ALERTS = 20;
 const REFRESH_MS = 60_000;
 
 let state: StationState = EMPTY_STATE;
@@ -45,6 +47,14 @@ const toReading = (row: Row<Reading>): Reading => ({
 
 const toSample = (row: SeriesRow): Sample => ({ ...row, t: Date.parse(row.t) });
 
+const toAlert = ({ created_at, ...rest }: Row<AlertEvent>): AlertEvent => ({ ...rest, t: Date.parse(created_at) });
+
+/** Gộp tin cảnh báo, bỏ trùng, mới trước cũ sau. */
+function mergeAlerts(...lists: AlertEvent[][]): AlertEvent[] {
+  const byTime = new Map(lists.flat().map((a) => [a.t, a]));
+  return [...byTime.values()].sort((a, b) => b.t - a.t).slice(0, MAX_ALERTS);
+}
+
 /** Gộp các bản ghi, bỏ trùng và bỏ phần cũ hơn 1 giờ. */
 function mergeRecent(...lists: Reading[][]): Reading[] {
   const byTime = new Map(lists.flat().map((r) => [r.t, r]));
@@ -60,7 +70,7 @@ function addReading(r: Reading) {
 
 async function load(db: SupabaseClient) {
   const from = new Date(Date.now() + clockOffset - RANGES["1h"].span).toISOString();
-  const [recentRes, lastRes, dayRes, weekRes, controlRes, settingsRes] = await Promise.all([
+  const [recentRes, lastRes, dayRes, weekRes, controlRes, settingsRes, alertRes] = await Promise.all([
     db
       .from("sensor_readings")
       .select(READING_COLUMNS)
@@ -72,9 +82,13 @@ async function load(db: SupabaseClient) {
     db.rpc("readings_series", { p_range: "7d" }),
     db.from("device_control").select("mode,relay1_target,relay2_target").single(),
     db.from("station_settings").select(SETTING_COLUMNS).single(),
+    db.from("telegram_alerts").select(ALERT_COLUMNS).order("created_at", { ascending: false }).limit(MAX_ALERTS),
   ]);
   const error = [recentRes, lastRes, dayRes, weekRes, controlRes, settingsRes].find((r) => r.error)?.error;
   if (error) throw new Error(error.message);
+  // Supabase chưa chạy migration cảnh báo thì vẫn hiện số đo bình thường.
+  if (alertRes.error) console.warn("Chưa đọc được bảng telegram_alerts:", alertRes.error.message);
+  const alerts = alertRes.error ? state.alerts : mergeAlerts((alertRes.data as Row<AlertEvent>[]).map(toAlert), state.alerts);
 
   const recent = mergeRecent((recentRes.data as unknown as Row<Reading>[]).map(toReading), state.recent);
   const last = (lastRes.data as unknown as Row<Reading>[]).map(toReading)[0] ?? null;
@@ -91,6 +105,7 @@ async function load(db: SupabaseClient) {
     },
     control: controlRes.data as Control,
     settings: settingsRes.data as unknown as StationSettings,
+    alerts,
   });
 }
 
@@ -121,6 +136,9 @@ function start() {
       const { mode, relay1_target, relay2_target } = p.new as Control;
       set({ control: { mode, relay1_target, relay2_target } });
     })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "telegram_alerts" }, (p) =>
+      set({ alerts: mergeAlerts([toAlert(p.new as Row<AlertEvent>)], state.alerts) }),
+    )
     // Tải lại mỗi khi nối lại được, để không sót bản ghi trong lúc rớt mạng.
     .subscribe((status) => {
       if (status === "SUBSCRIBED") refresh();

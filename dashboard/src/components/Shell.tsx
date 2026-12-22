@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartLine, CircleDashed, LayoutDashboard, Settings } from "lucide-react";
+import { ChartLine, CircleDashed, LayoutDashboard, Settings, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, type ReactNode } from "react";
@@ -28,6 +28,7 @@ export function useStation() {
 
 const NAV = [
   { path: "", label: "Tổng quan", Icon: LayoutDashboard },
+  { path: "/status", label: "Tình trạng", Icon: ShieldCheck },
   { path: "/history", label: "Lịch sử", Icon: ChartLine },
   { path: "/settings", label: "Cài đặt", Icon: Settings },
 ];

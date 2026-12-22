@@ -1,10 +1,13 @@
 /**
  * Nơi ESP32 gửi số đo lên. Mỗi lần gửi, trạm nhận về lệnh điều khiển và ngưỡng mới nhất,
  * nên không cần mở thêm kết nối nào khác để nhận lệnh.
+ * Khi trạm gửi nhãn AI, website gửi cảnh báo Telegram nếu nước xấu đi (xem lib/telegram.ts).
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { LABELS, classify } from "@/lib/config";
+import { after } from "next/server";
+import { LABELS, classify, isAiClass } from "@/lib/config";
+import { notifyIfNeeded } from "@/lib/telegram";
 import type { Control, Sample, StationSettings, WaterLabel } from "@/lib/types";
 
 /** Khoảng đo hợp lý. Ngoài khoảng này là cảm biến lỗi, ví dụ DS18B20 tuột dây trả về -127. */
@@ -79,5 +82,7 @@ export async function POST(request: Request) {
     console.error("ingest: không lưu được", error);
     return fail(502, "Không lưu được vào Supabase");
   }
+  // Chạy sau khi đã trả lời trạm, để Telegram chậm không làm trạm phải chờ.
+  if (isAiClass(label)) after(() => notifyIfNeeded(db, label, sensors, ai_confidence as number | null));
   return Response.json({ ok: true, ai_label: label, control: control.data, settings: settings.data });
 }

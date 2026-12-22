@@ -1,4 +1,10 @@
-export type WaterLabel = "safe" | "acid" | "alkaline" | "turbid" | "high_tds" | "clog" | "low_water";
+/** Nhãn do mô hình AI trên ESP32 gửi lên, từ tốt nhất tới xấu nhất. */
+export type AiClass = "drinkable" | "domestic" | "irrigation" | "polluted";
+
+/** Nhãn theo luật ngưỡng cũ (website tự phân loại khi trạm chưa gửi nhãn AI). */
+export type RuleLabel = "safe" | "acid" | "alkaline" | "turbid" | "high_tds" | "clog" | "low_water";
+
+export type WaterLabel = RuleLabel | AiClass;
 
 /** Số đo tại một thời điểm; null khi cảm biến không đọc được. */
 export interface Sample {
@@ -55,4 +61,16 @@ export interface StationState {
   series: Record<RangeKey, Sample[]>;
   control: Control;
   settings: StationSettings;
+  /** Các tin cảnh báo Telegram gần nhất, mới trước cũ sau. */
+  alerts: AlertEvent[];
+}
+
+/** Một lần website gửi (hoặc thử gửi) cảnh báo Telegram. Khớp với bảng telegram_alerts. */
+export interface AlertEvent {
+  t: number; // epoch ms
+  label: AiClass;
+  prev_label: AiClass | null;
+  kind: "alert" | "recovery";
+  /** false khi Telegram báo lỗi hoặc website chưa có mã bot. */
+  sent: boolean;
 }
