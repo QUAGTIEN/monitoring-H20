@@ -41,7 +41,7 @@
 #define WIFI_SSID ""
 #define WIFI_PASSWORD ""
 // Ma bi mat, giong het DEVICE_TOKEN tren Vercel. Khong gui file co ma nay cho nguoi khac.
-#define DEVICE_TOKEN ""
+#define DEVICE_TOKEN "9ce6528f70f6167dd2b0713614af141f00a4528d3aee8f71"
 #define INGEST_URL "https://smlabwatermonitoringsystem.vercel.app/api/ingest"
 
 // ===================== CHAN =====================
