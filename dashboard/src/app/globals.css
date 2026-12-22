@@ -13,9 +13,6 @@
   --accent-soft: #e0f0f5;
   --good: #0aac23;
   --good-ink: #006c10;
-  --warning: #fbb315;
-  --warning-ink: #7a5200;
-  --warning-soft: #fff4d6;
   --critical: #dc3c3d;
   --critical-ink: #b02223;
   --critical-soft: #fde8e8;
@@ -33,9 +30,6 @@
   --color-accent-soft: var(--accent-soft);
   --color-good: var(--good);
   --color-good-ink: var(--good-ink);
-  --color-warning: var(--warning);
-  --color-warning-ink: var(--warning-ink);
-  --color-warning-soft: var(--warning-soft);
   --color-critical: var(--critical);
   --color-critical-ink: var(--critical-ink);
   --color-critical-soft: var(--critical-soft);

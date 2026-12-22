@@ -11,7 +11,6 @@ function RelayTile({
   target,
   manual,
   enabled,
-  blocked = false,
   onToggle,
 }: {
   name: string;
@@ -21,13 +20,11 @@ function RelayTile({
   target: boolean;
   manual: boolean;
   enabled: boolean;
-  blocked?: boolean;
   onToggle: (v: boolean) => void;
 }) {
   const on = actual !== null && (manual ? target : actual);
   let status = actual ? "Đang bật" : "Đang tắt";
   if (actual === null) status = "Chưa có dữ liệu";
-  else if (blocked) status = "Trạm đã tự ngắt để bảo vệ bơm";
   else if (manual && enabled && target !== actual) status += ", chờ trạm nhận lệnh";
 
   return (
@@ -97,7 +94,6 @@ export default function Controls() {
         target={control.relay1_target}
         manual={manual}
         enabled={enabled}
-        blocked={latest !== null && !latest.pump_state && (latest.ai_label === "clog" || latest.ai_label === "low_water")}
         onToggle={(relay1_target) => onControl?.({ relay1_target })}
       />
       <RelayTile

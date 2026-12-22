@@ -36,15 +36,6 @@ export interface StationSettings {
   distance_full_cm: number;
 }
 
-export interface AlertEvent {
-  metric: MetricKey;
-  start: number;
-  /** null khi vẫn còn vượt ngưỡng ở lần đo mới nhất. */
-  end: number | null;
-  min: number;
-  max: number;
-}
-
 /** Lệnh từ web. Khớp với bảng device_control. */
 export interface Control {
   mode: "auto" | "manual";
@@ -62,7 +53,6 @@ export interface StationState {
   /** Bản ghi gốc trong 1 giờ gần nhất, cũ trước mới sau. */
   recent: Reading[];
   series: Record<RangeKey, Sample[]>;
-  alerts: AlertEvent[];
   control: Control;
   settings: StationSettings;
 }

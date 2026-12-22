@@ -1,17 +1,10 @@
 /** Nguồn dữ liệu thật: đọc từ Supabase và nhận cập nhật qua Realtime. */
 import { createClient, type RealtimeChannel, type SupabaseClient } from "@supabase/supabase-js";
-import { EMPTY_STATE, OFFLINE_AFTER_MS, RANGES, badMetrics } from "./config";
-import type { AlertEvent, Control, MetricKey, Reading, Sample, StationSettings, StationState } from "./types";
+import { EMPTY_STATE, OFFLINE_AFTER_MS, RANGES } from "./config";
+import type { Control, Reading, Sample, StationSettings, StationState } from "./types";
 
 type Row<T> = Omit<T, "t"> & { created_at: string };
 type SeriesRow = Omit<Sample, "t"> & { t: string };
-type AlertRow = {
-  metric: MetricKey;
-  started_at: string;
-  ended_at: string | null;
-  min_value: number;
-  max_value: number;
-};
 
 const READING_COLUMNS =
   "created_at,ph,turbidity_ntu,tds_ppm,temp_c,flow_lpm,distance_cm,total_l,ai_label,ai_confidence,pump_state,relay2_state";
@@ -52,14 +45,6 @@ const toReading = (row: Row<Reading>): Reading => ({
 
 const toSample = (row: SeriesRow): Sample => ({ ...row, t: Date.parse(row.t) });
 
-const toAlert = (row: AlertRow): AlertEvent => ({
-  metric: row.metric,
-  start: Date.parse(row.started_at),
-  end: row.ended_at === null ? null : Date.parse(row.ended_at),
-  min: row.min_value,
-  max: row.max_value,
-});
-
 /** Gộp các bản ghi, bỏ trùng và bỏ phần cũ hơn 1 giờ. */
 function mergeRecent(...lists: Reading[][]): Reading[] {
   const byTime = new Map(lists.flat().map((r) => [r.t, r]));
@@ -67,21 +52,15 @@ function mergeRecent(...lists: Reading[][]): Reading[] {
   return [...byTime.values()].filter((r) => r.t > from).sort((a, b) => a.t - b.t);
 }
 
-const badKeys = (r: Reading | null) =>
-  r ? badMetrics(r, state.settings).map((m) => m.key).join() : "";
-
-function addReading(r: Reading, refresh: () => void) {
+function addReading(r: Reading) {
   clockOffset = r.t - Date.now();
-  // Có thông số vừa vượt hoặc vừa hết vượt ngưỡng thì cập nhật danh sách cảnh báo ngay.
-  const changed = badKeys(state.latest) !== badKeys(r);
   const recent = mergeRecent(state.recent, [r]);
   set({ status: "ready", latest: r, recent, series: { ...state.series, "1h": recent } });
-  if (changed) refresh();
 }
 
 async function load(db: SupabaseClient) {
   const from = new Date(Date.now() + clockOffset - RANGES["1h"].span).toISOString();
-  const [recentRes, lastRes, dayRes, weekRes, alertRes, controlRes, settingsRes] = await Promise.all([
+  const [recentRes, lastRes, dayRes, weekRes, controlRes, settingsRes] = await Promise.all([
     db
       .from("sensor_readings")
       .select(READING_COLUMNS)
@@ -91,11 +70,10 @@ async function load(db: SupabaseClient) {
     db.from("sensor_readings").select(READING_COLUMNS).order("created_at", { ascending: false }).limit(1),
     db.rpc("readings_series", { p_range: "24h" }),
     db.rpc("readings_series", { p_range: "7d" }),
-    db.rpc("alert_events"),
     db.from("device_control").select("mode,relay1_target,relay2_target").single(),
     db.from("station_settings").select(SETTING_COLUMNS).single(),
   ]);
-  const error = [recentRes, lastRes, dayRes, weekRes, alertRes, controlRes, settingsRes].find((r) => r.error)?.error;
+  const error = [recentRes, lastRes, dayRes, weekRes, controlRes, settingsRes].find((r) => r.error)?.error;
   if (error) throw new Error(error.message);
 
   const recent = mergeRecent((recentRes.data as unknown as Row<Reading>[]).map(toReading), state.recent);
@@ -111,7 +89,6 @@ async function load(db: SupabaseClient) {
       "24h": (dayRes.data as SeriesRow[]).map(toSample),
       "7d": (weekRes.data as SeriesRow[]).map(toSample),
     },
-    alerts: (alertRes.data as AlertRow[]).map(toAlert),
     control: controlRes.data as Control,
     settings: settingsRes.data as unknown as StationSettings,
   });
@@ -138,7 +115,7 @@ function start() {
   channel = db
     .channel("station")
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "sensor_readings" }, (p) =>
-      addReading(toReading(p.new as Row<Reading>), refresh),
+      addReading(toReading(p.new as Row<Reading>)),
     )
     .on("postgres_changes", { event: "UPDATE", schema: "public", table: "device_control" }, (p) => {
       const { mode, relay1_target, relay2_target } = p.new as Control;

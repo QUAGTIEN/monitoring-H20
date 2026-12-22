@@ -94,20 +94,14 @@ constexpr float TDS_FACTOR = 1.0f;
 // YF-S401: tan so (Hz) = 98 x luu luong (L/phut), tuc 5880 xung moi lit
 constexpr float FLOW_HZ_PER_LPM = 98.0f;
 
-// Nguong chi dung cho dong trang thai tren LCD. Website tu dung nguong cua no.
 // ===================== AI =====================
 // Nhan AI phai giong nhau AI_STABLE_COUNT lan do lien tiep moi doi, de LCD khong nhay nhan.
 constexpr uint8_t AI_STABLE_COUNT = 3;
-// Website hien chi nhan 7 nhan cu (safe, acid, ...). Gui 4 nhan moi khi website chua ho tro
-// se bi tu choi TOAN BO so do. Chi doi thanh true sau khi da cap nhat dashboard va Supabase.
-constexpr bool SEND_AI_LABEL = false;
+// Gui nhan AI (4 loai) len website. Website dung nhan nay de hien Tinh trang nuoc
+// va gui canh bao Telegram. Website phai co migration 20261222_ai_labels.sql.
+constexpr bool SEND_AI_LABEL = true;
 // Ten nhan gui len web, theo thu tu WaterClass trong water_model.h
 const char* const AI_LABEL_KEY[4] = {"drinkable", "domestic", "irrigation", "polluted"};
-
-constexpr float PH_MIN = 6.5f;
-constexpr float PH_MAX = 8.5f;
-constexpr float TURBIDITY_MAX = 2.0f;
-constexpr float TDS_MAX = 1000.0f;
 
 constexpr uint32_t MEASURE_MS = 1000;
 constexpr uint32_t SEND_MS = 5000;
@@ -310,11 +304,7 @@ const char* statusText(const Reading& r) {
   if (isnan(r.tempC) || isnan(r.ph) || isnan(r.tdsPpm) || isnan(r.turbidityNtu) || isnan(r.distanceCm)) {
     return "LOI CAM BIEN";
   }
-  if (r.ph < PH_MIN) return "HOI AXIT";
-  if (r.ph > PH_MAX) return "HOI KIEM";
-  if (r.turbidityNtu > TURBIDITY_MAX) return "NUOC DUC";
-  if (r.tdsPpm > TDS_MAX) return "TDS CAO";
-  return "AN TOAN";
+  return "DANG DO";
 }
 
 // Phan loai bang AI, chi doi nhan khi nhan moi on dinh AI_STABLE_COUNT lan lien tiep
