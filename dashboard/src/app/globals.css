@@ -2,15 +2,20 @@
 
 :root {
   color-scheme: light;
-  --page: #f7f8f8;
+  --page: #e6edf0;
   --surface: #ffffff;
-  --ink: #1c1f21;
-  --ink-2: #5d666b;
-  --line: #e0e4e6;
-  --axis: #c3cacd;
-  --fill: #edf0f1;
-  --accent: #0a6f91;
-  --accent-soft: #e0f0f5;
+  --ink: #10242c;
+  --ink-2: #4a5f68;
+  --line: #c9d6db;
+  --axis: #8fa1a9;
+  --fill: #f1f5f7;
+  --accent: #0b6fa4;
+  --accent-soft: #dcebf3;
+  --water: #2f93c4;
+  --nav: #0c3a4a;
+  --nav-active: #1b5a70;
+  --nav-ink: #c5d8df;
+  --off: #8fa1a9;
   --good: #0aac23;
   --good-ink: #006c10;
   --critical: #dc3c3d;
@@ -28,17 +33,23 @@
   --color-fill: var(--fill);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
+  --color-water: var(--water);
+  --color-nav: var(--nav);
+  --color-nav-active: var(--nav-active);
+  --color-nav-ink: var(--nav-ink);
+  --color-off: var(--off);
   --color-good: var(--good);
   --color-good-ink: var(--good-ink);
   --color-critical: var(--critical);
   --color-critical-ink: var(--critical-ink);
   --color-critical-soft: var(--critical-soft);
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-plex), system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 body {
   background: var(--page);
   color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
 :is(a, button):focus-visible {

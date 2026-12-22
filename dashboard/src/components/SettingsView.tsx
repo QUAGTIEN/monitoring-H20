@@ -21,10 +21,7 @@ export default function SettingsView() {
   const { settings: s } = useStation().state;
   return (
     <div className="max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold">Cài đặt</h1>
-        <p className="text-sm text-ink-2">Đang ở chế độ chỉ xem. Phần đăng nhập để chỉnh sửa chưa được mở.</p>
-      </div>
+      <p className="text-[15px] text-ink-2">Đang ở chế độ chỉ xem. Phần đăng nhập để chỉnh sửa chưa được mở.</p>
       <Section title="Kích thước bể">
         <Rows
           rows={[

@@ -1,40 +1,42 @@
 "use client";
 
-import { Droplets, Gauge, SlidersHorizontal } from "lucide-react";
-import { num } from "@/lib/format";
+import { useState } from "react";
+import { METRIC_LIST } from "@/lib/config";
+import type { MetricKey } from "@/lib/types";
 import Controls from "./Controls";
+import MetricChart from "./MetricChart";
 import MetricTile from "./MetricTile";
 import { useStation } from "./Shell";
-import { CARD, Section } from "./ui";
+import Tank from "./Tank";
+import { CARD } from "./ui";
 
 export default function Overview() {
-  const { state, latest } = useStation();
+  const { state, latest, base } = useStation();
+  const [selected, setSelected] = useState<MetricKey>("ph");
 
   return (
-    <div className={latest && !state.online ? "opacity-60" : ""}>
-      <h1 className="sr-only">Tổng quan</h1>
-      <div className="grid items-start gap-6 lg:grid-cols-[5fr_3fr_3fr]">
-        <Section title="Chất lượng nước" icon={Droplets}>
-          <div className="grid grid-cols-2 gap-2">
-            <MetricTile metric="ph" wide trend />
-            <MetricTile metric="turbidity_ntu" />
-            <MetricTile metric="tds_ppm" />
-            <MetricTile metric="temp_c" wide trend />
-          </div>
-        </Section>
-        <Section title="Vận hành" icon={Gauge}>
-          <div className="grid grid-cols-2 gap-2">
-            <MetricTile metric="level_pct" wide />
-            <MetricTile metric="flow_lpm" wide trend />
-            <p className={`col-span-2 flex justify-between gap-4 px-4 py-3 text-sm ${CARD}`}>
-              Tổng đã bơm
-              <span className="font-medium">{latest ? `${num(latest.total_l, 0)} lít` : "–"}</span>
-            </p>
-          </div>
-        </Section>
-        <Section title="Điều khiển" icon={SlidersHorizontal}>
-          <Controls />
-        </Section>
+    <div className={`space-y-4 ${latest && !state.online ? "opacity-60" : ""}`}>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {METRIC_LIST.map((m) => (
+          <MetricTile key={m.key} metric={m.key} selected={m.key === selected} onSelect={() => setSelected(m.key)} />
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+        <MetricChart
+          metric={selected}
+          data={state.series["1h"]}
+          range="1h"
+          settings={state.settings}
+          tall
+          historyHref={`${base}/history#${selected}`}
+        />
+        <div className="flex flex-col gap-4">
+          <Tank />
+          <section className={`flex-1 p-5 ${CARD}`}>
+            <h2 className="mb-3 text-lg font-semibold">Điều khiển</h2>
+            <Controls />
+          </section>
+        </div>
       </div>
     </div>
   );

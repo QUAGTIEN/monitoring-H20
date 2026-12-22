@@ -49,13 +49,10 @@ export default function History() {
     <div className="space-y-8">
       <div>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold">Lịch sử</h1>
-            <p className="text-sm text-ink-2">{RANGES[range].note}</p>
-          </div>
+          <p className="text-[15px] text-ink-2">{RANGES[range].note}</p>
           <Segmented label="Khung thời gian" value={range} options={RANGE_OPTIONS} onChange={setRange} />
         </div>
-        <div className="grid gap-2 xl:grid-cols-2">
+        <div className="grid gap-4 xl:grid-cols-2">
           {METRIC_LIST.map((m) => (
             <MetricChart key={m.key} metric={m.key} data={series[range]} range={range} settings={settings} />
           ))}
@@ -82,10 +79,10 @@ export default function History() {
           <div className={`overflow-x-auto ${CARD}`}>
             <table className="w-full whitespace-nowrap text-sm tabular-nums">
               <thead>
-                <tr className="border-b border-line text-ink-2">
-                  <th className="px-4 py-2.5 text-left font-normal">Giờ</th>
+                <tr className="border-b border-line bg-fill text-ink-2">
+                  <th className="px-4 py-2.5 text-left font-medium">Giờ</th>
                   {METRIC_LIST.map((m) => (
-                    <th key={m.key} className="px-3 py-2.5 text-right font-normal">
+                    <th key={m.key} className="px-3 py-2.5 text-right font-medium">
                       {m.name}
                       {m.unit && `, ${m.unit}`}
                     </th>

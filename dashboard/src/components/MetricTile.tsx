@@ -1,15 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { METRICS, metricValue } from "@/lib/config";
 import { num } from "@/lib/format";
 import type { MetricKey, Reading, StationSettings } from "@/lib/types";
 import { useStation } from "./Shell";
-import { METRIC_ICONS } from "./metric-icons";
-import { CARD } from "./ui";
 
 const W = 300;
-const H = 40;
+const H = 34;
 
 /** Đường xu hướng 1 giờ. Độ cao tối thiểu bằng 1/8 trục biểu đồ để nhiễu nhỏ không bị phóng to. */
 function Sparkline({ rows, metric, settings }: { rows: Reading[]; metric: MetricKey; settings: StationSettings }) {
@@ -18,7 +15,7 @@ function Sparkline({ rows, metric, settings }: { rows: Reading[]; metric: Metric
     .filter((_, i) => (rows.length - 1 - i) % step === 0)
     .map((r) => ({ t: r.t, v: metricValue(r, metric, settings) }))
     .filter((p): p is { t: number; v: number } => p.v !== null);
-  if (points.length < 2) return <div className="h-10" />;
+  if (points.length < 2) return <span className="block h-[34px] border-b-2 border-current opacity-30" />;
 
   const { domain } = METRICS[metric];
   const values = points.map((p) => p.v);
@@ -33,54 +30,45 @@ function Sparkline({ rows, metric, settings }: { rows: Reading[]; metric: Metric
     .join(" L");
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden className="block h-10 w-full">
-      <path d={`M${line} L${W},${H} L0,${H} Z`} fill="var(--accent)" opacity={0.08} />
-      <path d={`M${line}`} fill="none" stroke="var(--accent)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden className="block h-[34px] w-full">
+      <path d={`M${line}`} fill="none" stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
-function LevelBar({ value }: { value: number }) {
-  return (
-    <div className="mx-4 mb-4 h-3 rounded-full bg-accent-soft">
-      <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(value, 2)}%` }} />
-    </div>
-  );
-}
-
-/** Ô thông số. Bấm vào để mở biểu đồ. */
-export default function MetricTile({ metric, trend, wide }: { metric: MetricKey; trend?: boolean; wide?: boolean }) {
-  const { state, base, latest } = useStation();
+/** Ô thông số. Bấm vào để xem biểu đồ của thông số đó. */
+export default function MetricTile({
+  metric,
+  selected,
+  onSelect,
+}: {
+  metric: MetricKey;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { state, latest } = useStation();
   const { settings, recent } = state;
   const m = METRICS[metric];
-  const Icon = METRIC_ICONS[metric];
   const value = latest && metricValue(latest, metric, settings);
 
-  let note: string | undefined;
-  if (!latest) note = "Chưa có dữ liệu";
-  else if (value === null) note = "Cảm biến không trả về số đo";
-  else if (metric === "level_pct") note = `Khoảng cách tới mặt nước ${num(latest.distance_cm!, 1)} cm`;
-
   return (
-    <Link
-      href={`${base}/history#${metric}`}
-      className={`flex flex-col justify-between overflow-hidden hover:border-axis ${CARD} ${wide ? "col-span-2" : ""}`}
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={`flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl border p-3.5 text-left ${
+        selected ? "border-accent bg-accent text-white" : "border-line bg-surface hover:border-accent"
+      }`}
     >
-      <div className="flex items-start gap-3 p-4">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-fill text-ink-2">
-          <Icon size={20} aria-hidden />
-        </span>
-        <div className="min-w-0">
-          <h3 className="text-sm">{m.name}</h3>
-          <p className="text-2xl font-semibold leading-8">
-            {value === null ? "–" : num(value, m.digits)}
-            {value !== null && m.unit && <span className="ml-1 text-sm font-normal text-ink-2">{m.unit}</span>}
-          </p>
-          {note && <p className="mt-0.5 text-sm text-ink-2">{note}</p>}
-        </div>
-      </div>
-      {metric === "level_pct" && value !== null && <LevelBar value={value} />}
-      {trend && <Sparkline rows={recent} metric={metric} settings={settings} />}
-    </Link>
+      <span className={`text-[15px] font-medium ${selected ? "" : "text-ink-2"}`}>{m.name}</span>
+      <span className="flex min-h-10 items-baseline gap-1 whitespace-nowrap">
+        <span className="text-[2rem] font-semibold leading-10">{value === null ? "–" : num(value, m.digits)}</span>
+        {value !== null && m.unit && <span className={`text-sm ${selected ? "" : "text-ink-2"}`}>{m.unit}</span>}
+        {latest && value === null && <span className="text-sm">Lỗi cảm biến</span>}
+      </span>
+      <span className={`block ${selected ? "" : "text-accent"}`}>
+        <Sparkline rows={recent} metric={metric} settings={settings} />
+      </span>
+    </button>
   );
 }

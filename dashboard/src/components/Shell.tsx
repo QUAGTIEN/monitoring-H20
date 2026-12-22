@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartLine, CircleDashed, LayoutDashboard, Settings } from "lucide-react";
+import { ChartLine, CircleDashed, LayoutDashboard, Settings, Waves } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, type ReactNode } from "react";
@@ -40,14 +40,19 @@ const NOT_READY = {
 export default function Shell({ banner, children, ...station }: Station & { banner?: ReactNode; children: ReactNode }) {
   const { state: s, base } = station;
   const pathname = usePathname();
+  const page = NAV.find(({ path }) => pathname === (base + path || "/"));
 
   return (
     <StationContext.Provider value={station}>
-      <div className="min-h-dvh pb-16 md:pb-0 md:pl-20">
+      <div className="min-h-dvh pb-16 md:pb-0 md:pl-52">
         <nav
           aria-label="Các trang"
-          className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-surface md:inset-y-0 md:right-auto md:w-20 md:flex-col md:gap-1 md:border-r md:border-t-0 md:px-2 md:pt-3"
+          className="fixed inset-x-0 bottom-0 z-10 flex bg-nav text-white md:inset-y-0 md:right-auto md:w-52 md:flex-col md:gap-1 md:px-4 md:pt-5"
         >
+          <p className="mb-4 hidden items-center gap-2.5 px-1 text-[17px] font-semibold leading-tight md:flex">
+            <Waves size={26} aria-hidden className="shrink-0" />
+            Trạm quan trắc nước
+          </p>
           {NAV.map(({ path, label, Icon }) => {
             const href = base + path || "/";
             const active = pathname === href;
@@ -56,11 +61,11 @@ export default function Shell({ banner, children, ...station }: Station & { bann
                 key={path}
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs md:flex-none md:rounded-lg md:py-2 ${
-                  active ? "font-medium text-accent md:bg-accent-soft" : "text-ink-2 hover:text-ink"
+                className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-xs focus-visible:-outline-offset-2 focus-visible:outline-white md:min-h-11 md:flex-none md:flex-row md:justify-start md:gap-2.5 md:rounded-lg md:px-2.5 md:text-[15px] ${
+                  active ? "bg-nav-active font-semibold" : "text-nav-ink hover:text-white"
                 }`}
               >
-                <Icon size={22} aria-hidden />
+                <Icon size={20} aria-hidden />
                 {label}
               </Link>
             );
@@ -68,25 +73,30 @@ export default function Shell({ banner, children, ...station }: Station & { bann
         </nav>
 
         <header className="border-b border-line bg-surface">
-          <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 md:px-6">
-            <p className="text-lg font-medium">Trạm quan trắc nước</p>
+          <div className="mx-auto flex min-h-14 max-w-[100rem] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 md:px-6">
+            <div>
+              <p className="text-sm text-ink-2 md:hidden">Trạm quan trắc nước</p>
+              <h1 className="text-xl font-semibold">{page?.label}</h1>
+            </div>
             {s.status === "ready" && !s.latest && (
-              <p className="flex items-center gap-2 text-sm text-ink-2">
+              <p className="flex items-center gap-2 text-[15px] text-ink-2">
                 <CircleDashed size={16} aria-hidden />
                 Chưa có dữ liệu
               </p>
             )}
             {s.latest && (
-              <p className="flex items-center gap-2 text-sm">
+              <p className="flex items-center gap-2 text-[15px]">
                 <StatusIcon tone={s.online ? "good" : "critical"} />
-                {s.online ? "Trực tuyến" : "Mất kết nối"}
+                <span className={`font-semibold ${s.online ? "text-good-ink" : "text-critical-ink"}`}>
+                  {s.online ? "Trực tuyến" : "Mất kết nối"}
+                </span>
                 <span className="text-ink-2">{ago(s.now - s.latest.t)}</span>
               </p>
             )}
           </div>
         </header>
 
-        <main className="mx-auto max-w-7xl px-4 py-4 md:px-6 md:py-6">
+        <main className="mx-auto max-w-[100rem] px-4 py-4 md:px-6 md:py-5">
           {banner}
           {!s.latest && s.status !== "ready" ? (
             <p className="py-24 text-center text-ink-2">{NOT_READY[s.status]}</p>

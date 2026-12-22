@@ -2,7 +2,7 @@
 
 import { Fan, Siren, type LucideIcon } from "lucide-react";
 import { useStation } from "./Shell";
-import { CARD, Segmented } from "./ui";
+import { Segmented } from "./ui";
 
 function RelayTile({
   name,
@@ -28,16 +28,16 @@ function RelayTile({
   else if (manual && enabled && target !== actual) status += ", chờ trạm nhận lệnh";
 
   return (
-    <div className={`flex items-center gap-3 p-4 ${CARD}`}>
+    <div className="flex items-center gap-3 border-b border-line py-3">
       <span
-        className={`grid size-9 shrink-0 place-items-center rounded-full ${
+        className={`grid size-10 shrink-0 place-items-center rounded-lg ${
           actual ? "bg-accent text-white" : "bg-fill text-ink-2"
         }`}
       >
         <Icon size={20} aria-hidden />
       </span>
       <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-medium">{name}</h3>
+        <h3 className="text-[15px] font-semibold">{name}</h3>
         <p className="text-sm text-ink-2" aria-live="polite">
           {status}
         </p>
@@ -49,8 +49,8 @@ function RelayTile({
         aria-label={name}
         disabled={!manual || !enabled}
         onClick={() => onToggle(!target)}
-        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors before:absolute before:-inset-2 disabled:cursor-not-allowed disabled:opacity-40 ${
-          on ? "bg-accent" : "bg-[#8b959a]"
+        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors before:absolute before:-inset-2 disabled:cursor-not-allowed disabled:opacity-60 ${
+          on ? "bg-accent" : "bg-off"
         }`}
       >
         <span
@@ -75,7 +75,7 @@ export default function Controls() {
   else if (manual) hint = "Trạm nhận lệnh trong khoảng 5 giây.";
 
   return (
-    <div className="space-y-2">
+    <div>
       <Segmented
         wide
         label="Chế độ điều khiển"
@@ -105,7 +105,7 @@ export default function Controls() {
         enabled={enabled}
         onToggle={(relay2_target) => onControl?.({ relay2_target })}
       />
-      <p className="px-1 pt-1 text-sm text-ink-2">{hint}</p>
+      <p className="pt-3 text-sm text-ink-2">{hint}</p>
     </div>
   );
 }

@@ -16,7 +16,7 @@ export function Section({
   return (
     <section>
       <div className="mb-2 flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1">
-        <h2 className="flex items-center gap-2 font-medium">
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
           {Icon && <Icon size={18} aria-hidden />}
           {title}
         </h2>
@@ -49,7 +49,7 @@ export function Segmented<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className={`flex-wrap gap-0.5 rounded-lg bg-fill p-0.5 ${wide ? "flex" : "inline-flex"}`}
+      className={`flex-wrap gap-0.5 rounded-lg border border-line bg-fill p-0.5 ${wide ? "flex" : "inline-flex"}`}
     >
       {options.map((o) => (
         <button
@@ -60,7 +60,7 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={`min-h-9 rounded-md px-3 text-sm disabled:cursor-not-allowed ${wide ? "flex-1" : ""} ${
             o.value === value
-              ? "bg-surface font-medium text-ink shadow-sm"
+              ? "bg-accent font-medium text-white"
               : "text-ink-2 enabled:hover:text-ink disabled:opacity-60"
           }`}
         >
